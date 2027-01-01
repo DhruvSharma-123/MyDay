@@ -1,0 +1,445 @@
+.mdp-calendar {
+  display: grid;
+  grid-template-columns: minmax(0, 2.25fr) minmax(310px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.mdp-calendar section.card.mdp-grid {
+  overflow: hidden;
+  padding: 0;
+}
+.mdp-calendar-top,
+.mdp-controls,
+.mdp-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.mdp-calendar-top {
+  padding: 20px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mdp-calendar-top .mdp-controls {
+  flex: 1;
+  white-space: nowrap;
+  gap: 16px;
+}
+.mdp-controls h2 {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+.mdp-step {
+  gap: 1px;
+  color: var(--blue);
+}
+.mdp-step button {
+  font-size: 13px;
+  font-weight: 600;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 9px;
+}
+.mdp-step button:hover {
+  background: var(--mdp-blue-soft);
+}
+.mdp-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.mdp-weekday {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  padding: 3px 0 12px;
+}
+.mdp-cell {
+  position: relative;
+  height: clamp(105px, 8.1vw, 123px);
+  padding: 4px;
+  border-top: 1px solid var(--line);
+  transition: background 0.15s;
+}
+.mdp-cell:not(:nth-child(7n + 1)) {
+  border-left: 1px solid var(--line);
+}
+.mdp-cell[data-out='true'] {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--soft) 66%, transparent);
+}
+.mdp-cell[data-selected='true'],
+.mdp-slot[data-selected='true'] {
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+}
+.mdp-cell[data-drop],
+.mdp-slot[data-drop] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  background: var(--mdp-blue-soft);
+}
+.mdp-day-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 500;
+}
+.mdp-day-button small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mdp-day-button span {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 100%;
+}
+.mdp-day-button[aria-current='date'] span {
+  color: var(--blue);
+  font-weight: 700;
+  background: var(--mdp-blue-soft);
+}
+.mdp-day-button[aria-pressed='true'] span {
+  color: white;
+  background: #236ffa;
+  font-weight: 600;
+}
+.mdp-cell > .mdp-day-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.mdp-cell:has(.mdp-day-button:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.mdp-chips {
+  margin-top: 4px;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mdp-event {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 3px;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.25;
+  padding: 3px 5px;
+  border-left: 3px solid var(--event);
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--event) 40%, var(--text));
+  background: color-mix(in srgb, var(--event) 14%, var(--card));
+}
+.mdp-event span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mdp-event svg {
+  flex-shrink: 0;
+}
+.mdp-event[data-repeat='true'] {
+  border-left-style: dotted;
+}
+.mdp-event[data-done='true'] {
+  opacity: 0.56;
+  text-decoration: line-through;
+}
+.mdp-event[draggable='true'] {
+  cursor: grab;
+}
+.mdp-event[draggable='true']:active {
+  cursor: grabbing;
+}
+.mdp-chips > button:not(.mdp-event) {
+  position: relative;
+  font-weight: 550;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  padding: 0 4px;
+  text-align: left;
+}
+.mdp-dots {
+  display: none;
+}
+.mdp-time-scroll {
+  position: relative;
+  overflow: auto;
+  max-height: min(68vh, 720px);
+  border-top: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+.mdp-time-grid {
+  --columns: 1;
+}
+.mdp-time-grid.mdp-week {
+  --columns: 7;
+}
+.mdp-hour,
+.mdp-time-head {
+  display: grid;
+  grid-template-columns: 58px repeat(var(--columns), minmax(0, 1fr));
+}
+.mdp-time-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.mdp-hour {
+  border-bottom: 1px solid var(--line);
+}
+.mdp-hour > time {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  padding: 8px 8px 0 0;
+  text-align: right;
+}
+.mdp-slot {
+  position: relative;
+  padding: 4px;
+  border-left: 1px solid var(--line);
+  min-height: 58px;
+  display: flex;
+  gap: 3px;
+  flex-direction: column;
+}
+.mdp-slot button:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+.mdp-slot .mdp-event {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 5px;
+  min-height: 45px;
+}
+.mdp-slot .mdp-event time {
+  font-size: 10px;
+  font-weight: 500;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.mdp-slot .mdp-event span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.mdp-hour[data-hour='-1'] .mdp-slot {
+  min-height: 44px;
+}
+.mdp-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #ff504b;
+  pointer-events: none;
+}
+.mdp-now::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: inherit;
+  position: absolute;
+  left: -4px;
+  top: -3px;
+}
+.mdp-aside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-width: 0;
+}
+.mdp-aside .mdp-row {
+  margin-bottom: 8px;
+}
+.mdp-aside .icon-btn[aria-label='Add task on selected day'] {
+  color: var(--blue);
+  background: var(--mdp-blue-soft);
+}
+.mdp-aside .mdp-row h2 {
+  display: block;
+}
+.mdp-aside h2 span {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 450;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.mdp-aside section > h2 {
+  margin-bottom: 8px;
+}
+.mdp-projection {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  padding: 14px 0;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.mdp-projection svg {
+  flex-shrink: 0;
+}
+.mdp-projection small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 450;
+}
+@media (hover: hover) {
+  .mdp-day-button[aria-pressed='false']:hover span {
+    color: var(--blue);
+    background: var(--mdp-blue-soft);
+  }
+  .mdp-event:hover {
+    background: color-mix(in srgb, var(--event) 24%, var(--card));
+  }
+  .mdp-slot > button:first-child:hover {
+    background: color-mix(in srgb, var(--blue) 7%, transparent);
+  }
+}
+@media (max-width: 1000px) {
+  .mdp-calendar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .mdp-aside:has(section:nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+    align-items: start;
+  }
+}
+@media (max-width: 720px) {
+  .mdp-calendar-top {
+    padding: 14px 14px 18px;
+    gap: 12px;
+  }
+  .mdp-calendar-top .mdp-controls,
+  .mdp-calendar-top .mdp-segments {
+    flex: 0 0 100%;
+  }
+  .mdp-calendar-top .mdp-controls {
+    gap: 5px;
+    white-space: normal;
+  }
+  .mdp-calendar-top .mdp-controls h2 {
+    font-size: 18px;
+  }
+  .mdp-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    height: 57px;
+    padding: 6px 1px 0;
+  }
+  .mdp-cell:not(:nth-child(7n + 1)) {
+    border-left: 0;
+  }
+  .mdp-cell[data-out='true'],
+  .mdp-cell[data-selected='true'] {
+    background: transparent;
+  }
+  .mdp-cell[data-out='true'] .mdp-day-button {
+    opacity: 0.65;
+  }
+  .mdp-cell .mdp-day-button {
+    font-size: 15px;
+  }
+  .mdp-cell .mdp-day-button span {
+    width: 32px;
+    height: 32px;
+  }
+  .mdp-chips {
+    display: none;
+  }
+  .mdp-dots {
+    display: flex;
+    justify-content: center;
+    margin-top: 4px;
+    gap: 3px;
+    pointer-events: none;
+  }
+  .mdp-dots span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+  .mdp-aside:has(section:nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mdp-weekday {
+    font-size: 11px;
+    padding: 0 0 10px;
+  }
+  .mdp-aside .mdp-empty {
+    padding: 18px 0;
+  }
+  .mdp-time-head .mdp-day-button {
+    flex-direction: column;
+  }
+  .mdp-time-head .mdp-day-button small {
+    font-size: 10px;
+  }
+  .mdp-hour,
+  .mdp-time-head {
+    grid-template-columns: 43px repeat(var(--columns), minmax(0, 1fr));
+  }
+  .mdp-hour > time {
+    font-size: 10px;
+    padding-right: 6px;
+  }
+  .mdp-week .mdp-slot {
+    padding: 2px;
+  }
+  .mdp-week .mdp-slot .mdp-event {
+    padding: 5px 2px;
+    font-size: 10px;
+    border-left-width: 2px;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+  .mdp-week .mdp-slot .mdp-event time,
+  .mdp-week .mdp-slot .mdp-event svg {
+    display: none;
+  }
+  .mdp-week .mdp-slot .mdp-event span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 380px) {
+  .mdp-step button {
+    padding: 0 4px;
+  }
+  .mdp-calendar-top .mdp-controls h2 {
+    font-size: 16px;
+  }
+}

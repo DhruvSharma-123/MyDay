@@ -1,0 +1,9 @@
+project_id = "myday"
+
+# The cron endpoint requires a dedicated secret from Vault.
+[functions.send-reminders]
+verify_jwt = false
+
+# extract-schedule checks the user token with Auth inside the function.
+[functions.extract-schedule]
+verify_jwt = false

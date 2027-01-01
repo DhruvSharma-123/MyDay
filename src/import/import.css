@@ -1,0 +1,269 @@
+.import-schedule {
+  --ink-warning: #905400;
+  --ink-error: #c42e33;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dark .import-schedule {
+  --ink-warning: #ffc569;
+  --ink-error: #ff8e90;
+}
+.import-schedule :is(input:not([type='file'], [type='checkbox']), textarea, select) {
+  min-width: 0;
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 11px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 450;
+  margin-top: 5px;
+}
+.import-schedule textarea {
+  resize: vertical;
+}
+.import-schedule .import-text {
+  font-weight: 600;
+}
+.import-schedule .import-text textarea {
+  padding: 14px;
+  margin-top: 9px;
+  font-size: 16px;
+}
+.import-schedule [type='checkbox'] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--blue);
+}
+.import-divider {
+  color: var(--muted);
+  font-size: 13px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 15px 0;
+}
+.import-divider::before,
+.import-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.import-drop,
+.import-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 22px 10px;
+  gap: 6px;
+  border: 1.5px dashed color-mix(in srgb, var(--blue), transparent 58%);
+  background: color-mix(in srgb, var(--blue), transparent 95%);
+  border-radius: 18px;
+}
+.import-drop.dragging {
+  border-color: var(--blue);
+}
+.import-drop > svg,
+.import-loading svg,
+.import-list-head button {
+  color: var(--blue);
+}
+.import-drop p,
+.import-private,
+.import-consent {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
+.import-drop > div {
+  margin-top: 8px;
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.import-drop .btn {
+  font-size: 13px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+}
+.import-private,
+.import-consent,
+.import-file,
+.import-review-head,
+.import-list-head,
+.import-actions,
+.import-review-status,
+.import-review-status strong,
+.import-choices,
+.import-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.import-private,
+.import-consent {
+  align-items: flex-start;
+  margin: 15px 0;
+}
+.import-private svg {
+  margin-top: 2px;
+  flex: none;
+}
+.import-submit {
+  width: 100%;
+}
+.import-file {
+  margin-top: 10px;
+}
+.import-file svg {
+  flex: none;
+}
+.import-file span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-error {
+  color: var(--ink-error);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.import-loading {
+  min-height: 240px;
+  gap: 15px;
+  border: none;
+}
+.import-loading svg {
+  animation: import-spin 1s linear infinite;
+}
+@keyframes import-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.import-review {
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.import-list-head,
+.import-actions {
+  justify-content: space-between;
+  padding: 10px 0;
+  font-weight: 550;
+}
+.import-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 60px 0 60px var(--card);
+  clip-path: inset(0 -1px -100px);
+}
+.import-review.excluded {
+  background: var(--soft);
+}
+.import-review-head input[type='text'] {
+  background: transparent;
+  font-size: 16px;
+  font-weight: 630;
+  margin: 0;
+}
+.import-review-status {
+  flex-wrap: wrap;
+  margin: 7px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.import-review-status span {
+  max-width: 180px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.import-review-status strong {
+  color: var(--ink-warning);
+  gap: 5px;
+  font-weight: 550;
+}
+.import-review-status b {
+  color: var(--ink-error);
+}
+.import-fields {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  gap: 10px;
+}
+.import-fields label,
+.import-review details > label,
+.import-choices {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  min-width: 0;
+}
+.import-review details > label {
+  display: block;
+  margin-top: 9px;
+}
+.import-review details > label.import-checklist {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.import-review summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 14px;
+  color: var(--blue);
+  font-size: 13px;
+  cursor: pointer;
+}
+.import-review summary::-webkit-details-marker {
+  display: none;
+}
+.import-review details[open] summary {
+  margin-bottom: 12px;
+}
+.import-review details[open] summary svg {
+  transform: rotate(180deg);
+}
+.import-choices {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 12px;
+}
+.import-choices label {
+  gap: 4px;
+  color: var(--text);
+}
+@media (max-width: 660px) {
+  .import-fields {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 7px;
+  }
+  .import-schedule :is(input:not([type='file'], [type='checkbox']), textarea, select) {
+    padding: 8px 5px;
+    font-size: 16px;
+  }
+  .import-list-head {
+    font-size: 12px;
+  }
+  .import-review {
+    padding: 10px;
+  }
+}

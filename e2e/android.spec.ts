@@ -30,7 +30,7 @@ test('Android setup reschedules alerts after permission changes and persists sel
   const button = (name: string) => page.getByRole('button', { name, exact: true }).first()
   await button('Allow notifications').click()
   await button('Allow alarms & reminders').click()
-  await page.getByLabel('Alarm sound', { exact: true }).selectOption('bell')
+  await page.getByRole('combobox', { name: 'Alarm sound' }).selectOption('bell')
   await button('Test alarm').click()
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('test-tone'))).toBe('bell')
   await button('Close').click()
@@ -39,7 +39,13 @@ test('Android setup reschedules alerts after permission changes and persists sel
   await page.getByLabel('Due date').fill('2099-04-03')
   await page.getByLabel('Time', { exact: true }).fill('22:10')
   await button('Save task').click()
-  await page.reload()
   const plan = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('test-plan') || '{}'))
-  await expect.poll(plan).toMatchObject({ tone: 'bell', events: [{ title: 'Read', alarm: true }] })
+  const saved = {
+    tone: 'bell',
+    events: expect.arrayContaining([expect.objectContaining({ title: 'Read', alarm: true })]),
+  }
+  await expect.poll(plan).toMatchObject(saved)
+  await page.evaluate(() => sessionStorage.removeItem('test-plan'))
+  await page.reload()
+  await expect.poll(plan).toMatchObject(saved)
 })

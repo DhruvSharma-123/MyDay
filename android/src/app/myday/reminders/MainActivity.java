@@ -80,8 +80,8 @@ public final class MainActivity extends Activity {
 
     private String taskFrom(Intent i) {
         String id = i.getStringExtra("taskId");
-        if (i.getBooleanExtra("alarm",false) && id!=null && id.matches("[a-zA-Z0-9_-]{1,150}"))
-            AlarmScheduler.stop(this);
+        String token = i.getStringExtra("alarmToken");
+        if (token!=null && !token.isEmpty()) AlarmScheduler.action(this,token,false);
         return id!=null && id.matches("[a-zA-Z0-9_-]{1,150}") ? id : "";
     }
     @Override protected void onNewIntent(Intent intent) {

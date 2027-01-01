@@ -31,7 +31,7 @@ export function TestSiren({ tone }: { tone?: AlarmTone }) {
       </button>
       {status === 'blocked' && (
         <p className="hint" role="status">
-          Allow sound in your browser and tap Test siren again.
+          Allow sound in your browser and tap Test alarm again.
         </p>
       )}
     </div>

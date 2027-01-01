@@ -12,7 +12,12 @@ tmp="$(mktemp -d)"
 export ANDROID_AVD_HOME="$tmp/avds"
 export ANDROID_SERIAL=emulator-5554
 mkdir -p "$ANDROID_AVD_HOME" "$tmp/classes"
-trap 'adb emu kill >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
+cleanup() {
+  adb emu kill >/dev/null 2>&1 || true
+  if [[ -n "${device:-}" ]]; then wait "$device" || true; fi
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
 echo no | avdmanager create avd -n myday-ci -k 'system-images;android-35;google_apis;x86_64'
 emulator -avd myday-ci -port 5554 -no-window -no-boot-anim -noaudio -no-snapshot \
   -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
@@ -86,11 +91,11 @@ public class AlarmCheck extends Instrumentation {
       String script = "(()=>{let at=Date.now()+25000;MyDayAndroid.schedule(JSON.stringify({" +
         "enabled:true,tone:'pulse',activeTaskIds:['ci'],events:[{" +
         "taskId:'ci',id:'ci.test',title:'CI alarm',body:'Due',at,alarm:true}]}));return at})()";
-      long due = Long.parseLong(eval(activity,script));
+      long due = (long)Double.parseDouble(eval(activity,script));
       boolean scheduled = false;
       for (int i=0; i<15; i++) {
         Thread.sleep(300);
-        if (Long.toString(due).equals(eval(activity, "JSON.parse(MyDayAndroid.status()).nextAt"))) {
+        if (due == (long)Double.parseDouble(eval(activity, "JSON.parse(MyDayAndroid.status()).nextAt"))) {
           scheduled=true; break;
         }
       }
@@ -145,6 +150,8 @@ for _ in {1..25}; do
   if adb shell cmd notification list | grep -F "$app|304|" && \
      adb shell dumpsys activity services "$app" | grep -F 'AlarmService'; then
     echo 'Android posted notification 304 and ran AlarmService with the UI closed.'
+    adb shell dumpsys audio | grep -i -E 'usage=USAGE_ALARM|usage: USAGE_ALARM' | tail -n 5 || true
+    adb logcat -d -s MyDay:W
     exit 0
   fi
   sleep 2

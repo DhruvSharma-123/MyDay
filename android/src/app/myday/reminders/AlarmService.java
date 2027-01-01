@@ -40,6 +40,7 @@ public final class AlarmService extends Service {
             startForeground(AlarmScheduler.RINGING,notification);
         } catch (RuntimeException denied) {
             Log.w("MyDay","Alarm service blocked by Android");
+            AlarmScheduler.notifyFallback(this,intent);
             stopSelf(startId);
             return START_NOT_STICKY;
         }

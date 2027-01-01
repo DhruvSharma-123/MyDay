@@ -112,6 +112,7 @@ public final class AlarmScheduler {
             boolean enabled = options.optBoolean("enabled", false);
             JSONArray active = options.optJSONArray("activeTaskIds");
             HashSet<String> ids = new HashSet<>();
+            ids.add("focus");
             if (active != null) {
                 for (int i=0; i<active.length(); i++) ids.add(active.optString(i));
             }
@@ -123,7 +124,11 @@ public final class AlarmScheduler {
             try {
                 put(db,"enabled",enabled ? "1" : "0");
                 put(db,"tone",clip(options.optString("tone","pulse"),20));
-                db.execSQL("DELETE FROM events WHERE snoozed=0");
+                // The focus UI resets its countdown at zero. Leave its just-due
+                // event in the queue until the alarm receiver has consumed it.
+                if (enabled) db.execSQL("DELETE FROM events WHERE snoozed=0 AND (task!='focus' OR at>?)",
+                    new Object[]{System.currentTimeMillis()});
+                else db.execSQL("DELETE FROM events");
                 db.execSQL("DELETE FROM sent WHERE at<?",new Object[]{floor - 86_400_000L});
                 if (enabled) {
                     if (events.length() > 20000) throw new IllegalArgumentException("Too many scheduled events");
@@ -197,10 +202,10 @@ public final class AlarmScheduler {
         return PendingIntent.getBroadcast(c,code,intent,IMMUTABLE);
     }
 
-    private static PendingIntent open(Context c,String task,boolean loud,int request) {
+    private static PendingIntent open(Context c,String task,String token,int request) {
         Intent intent = new Intent(c,MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("taskId",task).putExtra("alarm",loud);
+            .putExtra("taskId",task).putExtra("alarmToken",token);
         return PendingIntent.getActivity(c,request,intent,IMMUTABLE);
     }
 
@@ -220,7 +225,7 @@ public final class AlarmScheduler {
                 continue;
             }
             try {
-                if(loud==1) manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now+100,at),open(c,"",false,1)),operation);
+                if(loud==1) manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now+100,at),open(c,"",null,1)),operation);
                 else manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(now+100,at),operation);
             } catch (SecurityException revoked) {
                 manager.cancel(operation);
@@ -252,7 +257,7 @@ public final class AlarmScheduler {
                     db.execSQL("INSERT INTO ringing VALUES(?,?,?,?)",new Object[]{id,taskId,name,text});
                 } else if (!hasSnooze(db,taskId,now)) {
                     int code=ORDINARY+(id.hashCode() & 0xffff);
-                    Notification notification=builder(c,REMINDERS,name,text,taskId,false,code).setAutoCancel(true).build();
+                    Notification notification=builder(c,REMINDERS,name,text,taskId,null,code).setAutoCancel(true).build();
                     notifications(c).notify("reminder",code,notification);
                 }
             }
@@ -278,20 +283,20 @@ public final class AlarmScheduler {
         }
     }
 
-    private static Notification.Builder builder(Context c,String channel,String title,String body,String task,boolean alarm,int code) {
+    private static Notification.Builder builder(Context c,String channel,String title,String body,String task,String token,int code) {
         return new Notification.Builder(c,channel)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(title)
             .setContentText(body)
-            .setContentIntent(open(c,task,alarm,code))
+            .setContentIntent(open(c,task,token,code))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setCategory(alarm ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER);
+            .setCategory(token != null ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER);
     }
 
     static Notification notification(Context c, Intent event) {
         String token=event.getStringExtra("token");
         Notification.Builder builder=builder(c,CHANNEL,event.getStringExtra("title"),event.getStringExtra("body"),
-                event.getStringExtra("taskId"),true,RINGING)
+                event.getStringExtra("taskId"),token,RINGING)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setDeleteIntent(broadcast(c,STOP,2,token))
@@ -310,9 +315,14 @@ public final class AlarmScheduler {
             c.startForegroundService(intent);
         } catch(RuntimeException denied) {
             // OEMs can restrict foreground service starts. Still leave a visible reminder.
-            Notification fallback=builder(c,REMINDERS,title,body,task,true,RINGING).setAutoCancel(true).build();
-            notifications(c).notify(RINGING,fallback);
+            notifyFallback(c,intent);
         }
+    }
+
+    static void notifyFallback(Context c,Intent event) {
+        Notification fallback=builder(c,REMINDERS,event.getStringExtra("title"),event.getStringExtra("body"),
+                event.getStringExtra("taskId"),event.getStringExtra("token"),RINGING).setAutoCancel(true).build();
+        notifications(c).notify("fallback",RINGING,fallback);
     }
 
     public static synchronized void test(Context c,String tone) {

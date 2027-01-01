@@ -101,10 +101,24 @@ public class AlarmCheck extends Instrumentation {
       eval(activity,"(()=>{const el=document.querySelector('dialog[open] option[value=bell]').parentElement;" +
         "el.value='bell';el.dispatchEvent(new Event('change',{bubbles:true}))})()");
       expect(activity,"document.querySelector('dialog[open] select').value==='bell'","Repeating bell");
+      // Also test the visible-activity path, including the device check button.
+      eval(activity,"Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent.includes('Test in 30 seconds')).click()");
+      expect(activity,"JSON.parse(MyDayAndroid.status()).testAt>Date.now()","Schedule device check");
+      boolean foreground=false;
+      for(int i=0;i<76;i++) {
+        Thread.sleep(500);
+        if("true".equals(eval(activity,"JSON.parse(MyDayAndroid.status()).last==='Alarm playback started'"))) {
+          foreground=true; break;
+        }
+      }
+      if(!foreground)throw new AssertionError("No foreground playback: "+eval(activity,"MyDayAndroid.status()"));
+      result.putString("foreground","Alarm playback started");
+      eval(activity,"MyDayAndroid.stop()");
+      Thread.sleep(900);
       eval(activity,"document.querySelector('dialog[open] button[aria-label=Close]').click()");
       expect(activity,"!document.querySelector('dialog[open]')","Close alarm settings");
-      // Exercise the shipped editor, React state and scheduling hook. The test
-      // only reads the native status, never writes to the alarm bridge.
+      // Exercise the shipped editor, React state and scheduling hook without
+      // injecting a plan directly into the native scheduler.
       eval(activity,"document.querySelector('nav button.fab').click()");
       expect(activity,"!!document.querySelector('dialog[open] form input[required]')","Open editor");
       // Round up to a real local minute boundary 25–85 seconds ahead.

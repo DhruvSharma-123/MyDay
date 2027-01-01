@@ -22,6 +22,7 @@ const backupSchema = z.object({
       morning: time,
       evening: time,
       sound: z.enum(['bell', 'none', 'chime']),
+      siren: z.boolean().optional(),
       timezone: text,
     }),
   }),
@@ -50,6 +51,7 @@ const backupSchema = z.object({
         }),
       ),
       reminders: z.array(z.number().int().min(0).max(525600)),
+      alarm: z.boolean().optional(),
       repeat: z
         .object({
           unit: z.enum(['day', 'week', 'month', 'year']),

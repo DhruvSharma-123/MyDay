@@ -2,6 +2,7 @@ import { openDB } from 'idb'
 import type { Data, Preferences } from '../types'
 import { dueAlerts, type Alert } from '../../supabase/functions/_shared/alerts'
 import { assertUser, supabase } from './client'
+import { currentAudio, unlockAudio, sirenEnabled } from '../siren'
 
 type Sound = Preferences['sound']
 const vapid = import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim()
@@ -81,20 +82,9 @@ async function expireEvents() {
   }
 }
 
-let context: AudioContext | undefined
-function unlockAudio() {
-  if (typeof AudioContext === 'undefined') return
-  try {
-    context ??= new AudioContext()
-    if (context.state === 'suspended') void context.resume().catch(() => {})
-  } catch {
-    /* Device sound is optional. */
-  }
-}
-
 function playSound(sound: Sound) {
-  if (sound === 'none' || !context || context.state !== 'running') return
-  const ctx = context
+  const ctx = currentAudio()
+  if (sound === 'none' || !ctx || ctx.state !== 'running') return
   const bell = sound === 'bell'
   const oscillator = ctx.createOscillator()
   const gain = ctx.createGain()
@@ -127,7 +117,7 @@ async function show(alert: Alert, sound: Sound) {
     icon: icon(),
     tag: 'myday:' + alert.key,
     data: { taskId: alert.taskId },
-    silent: sound === 'none' || context?.state === 'running',
+    silent: sound === 'none' || currentAudio()?.state === 'running',
   }
   if (registration) return registration.showNotification(alert.title, options)
   const notification = new Notification(alert.title, options)
@@ -185,17 +175,19 @@ export async function disableNotifications() {
 
 export function startReminders(userId: string, data: Data, onAlert: (alert: Alert) => void) {
   const prefs = data.profile.notifications
-  if (!prefs.enabled || !localStorage.getItem('myday-notify-' + userId)) return () => {}
+  const enabled = () => prefs.enabled && !!localStorage.getItem('myday-notify-' + userId)
+  const siren = sirenEnabled(prefs)
+  if (!enabled() && !siren) return () => {}
   void expireEvents().catch(() => {})
   let cancelled = false
   const notify = (alert: Alert) => {
     if (cancelled) return
-    playSound(prefs.sound)
+    if (!alert.siren) playSound(prefs.sound)
     onAlert(alert)
   }
   const tick = async () => {
-    if (!localStorage.getItem('myday-notify-' + userId)) return
-    for (const alert of dueAlerts(data.tasks, prefs)) {
+    const active = enabled()
+    for (const alert of dueAlerts(data.tasks, { ...prefs, enabled: active }, new Date(), siren)) {
       if (cancelled || !(await claim(userId + ':' + alert.key))) continue
       // A data refresh may have rerun the effect during the transaction.
       if (cancelled) {
@@ -205,6 +197,7 @@ export function startReminders(userId: string, data: Data, onAlert: (alert: Aler
         continue
       }
       notify(alert)
+      if (alert.siren) continue
       try {
         await show(alert, prefs.sound)
       } catch {
@@ -217,17 +210,42 @@ export function startReminders(userId: string, data: Data, onAlert: (alert: Aler
   }
   const pushed = (event: MessageEvent) => {
     const packet = event.data
-    if (packet?.type === 'myday-reminder' && packet.owner === userId) notify(packet.alert)
+    if (packet?.type === 'myday-reminder' && packet.owner === userId && enabled()) {
+      const task = data.tasks.find((t) => t.id === packet.alert.taskId)
+      const ring =
+        siren &&
+        task?.time &&
+        task.alarm !== false &&
+        (packet.alert.key.endsWith(':0') || packet.alert.key.includes(':snooze:'))
+      notify({ ...packet.alert, siren: !!ring })
+    }
   }
-  const interval = window.setInterval(check, 15_000)
-  window.addEventListener('pointerdown', unlockAudio, { once: true })
+  // Align with the next minute or precise snooze instant, instead of polling 15s late.
+  let timeout: number
+  const schedule = () => {
+    const now = Date.now()
+    let wait = 60_000 - (now % 60_000)
+    for (const t of data.tasks)
+      if (t.snoozeUntil && !t.completedAt && !t.deletedAt) {
+        const ms = Date.parse(t.snoozeUntil) - now
+        if (ms > 0) wait = Math.min(ms, wait)
+      }
+    timeout = window.setTimeout(() => {
+      check()
+      schedule()
+    }, wait + 15)
+  }
+  schedule()
+  window.addEventListener('click', unlockAudio)
+  window.addEventListener('keydown', unlockAudio)
   document.addEventListener('visibilitychange', check)
   navigator.serviceWorker?.addEventListener('message', pushed)
   check()
   return () => {
     cancelled = true
-    clearInterval(interval)
-    window.removeEventListener('pointerdown', unlockAudio)
+    clearTimeout(timeout)
+    window.removeEventListener('click', unlockAudio)
+    window.removeEventListener('keydown', unlockAudio)
     document.removeEventListener('visibilitychange', check)
     navigator.serviceWorker?.removeEventListener('message', pushed)
   }

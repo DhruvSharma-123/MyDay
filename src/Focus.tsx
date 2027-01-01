@@ -4,7 +4,15 @@ import { Modal } from './Modal'
 const modes = ['Focus', 'Short break', 'Long break'] as const
 const lengths = [25, 5, 15]
 const initial = { mode: 0, minutes: 25, remaining: 1500, end: 0, round: 0 }
-export function Focus({ user, toast }: { user: string; toast: (message: string) => void }) {
+export function Focus({
+  user,
+  toast,
+  onAlarm,
+}: {
+  user: string
+  toast: (message: string) => void
+  onAlarm?: (alert: { title: string; body: string }) => void
+}) {
   const key = 'myday-clock-' + user
   const [open, setOpen] = useState(false)
   const [timer, set] = useState<typeof initial>(
@@ -29,13 +37,17 @@ export function Focus({ user, toast }: { user: string; toast: (message: string) 
     const mode = timer.mode === 0 ? (round % 4 === 0 ? 2 : 1) : 0
     select(mode, lengths[mode], round)
     const message = modes[timer.mode] + ' finished. Ready for ' + modes[mode].toLowerCase() + '?'
+    if (onAlarm && Date.now() - timer.end < 60000) {
+      onAlarm({ title: modes[timer.mode] + ' finished', body: message })
+      return
+    }
     toast(message)
     setOpen(true)
     if ('Notification' in window && Notification.permission === 'granted' && document.hidden)
       void navigator.serviceWorker
         ?.getRegistration()
         .then((r) => r?.showNotification('MyDay', { body: message }))
-  }, [seconds, timer])
+  }, [seconds, timer, onAlarm])
   return (
     <>
       <button

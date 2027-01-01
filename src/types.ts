@@ -19,6 +19,7 @@ export type Task = {
   subtasks: { id: string; title: string; done: boolean }[]
   attachments: Attachment[]
   reminders: number[] // minutes before due
+  alarm?: boolean // opt out of the siren on an individual timed task
   repeat?: Repeat
   seriesId?: string
   completedAt?: string // ISO timestamp
@@ -34,6 +35,7 @@ export type Preferences = {
   morning: string
   evening: string
   sound: 'chime' | 'bell' | 'none'
+  siren?: boolean
   timezone: string
 }
 export type Profile = {

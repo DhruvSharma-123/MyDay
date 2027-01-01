@@ -27,6 +27,7 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['push.js'],
+        skipWaiting: true,
         clientsClaim: true,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

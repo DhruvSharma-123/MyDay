@@ -16,6 +16,10 @@ MyDay is a personal planner for tasks, deadlines, recurring schedules and focus 
 
 ## Install and enable notifications
 
+Timed tasks and focus timers use a **30-second siren** while MyDay is running. Tap the **bell → Test siren** for a three-second sample. Use your phone’s media volume. The alarm has **Stop** and task snooze controls for 5, 10 or 30 minutes. Switch it off in the bell panel or on a specific timed task. All-day tasks have no siren. The alarm works independently of browser notification permission. Earlier reminders and summaries still use the notification preferences below.
+
+Keep MyDay visible and the screen awake for the best chance of on-time sound. After reopening the app, tap anywhere to allow audio. Chrome can [suspend background timers](https://developer.chrome.com/docs/web-platform/page-lifecycle-api) and [require interaction before sound](https://developer.chrome.com/blog/autoplay). The custom siren cannot run after closing the app. Web Push uses system notification sounds.
+
 - **iPhone or iPad** — Open the HTTPS site in Safari. Tap **Share → Add to Home Screen → Add**, then open the new icon. Home Screen Web Push requires iOS or iPadOS 16.4 or newer. [WebKit instructions](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 - **Android** — Open in Chrome. Use **⋮ → Add to Home screen → Install** or **Install app**. If blocked, review the site’s permissions and Android’s app notifications. [Chrome notification settings](https://support.google.com/chrome/answer/3220216?hl=en&co=GENIE.Platform%3DAndroid)
 - Tap the **bell → Enable notifications → Allow → Send test**. Select an in-app sound and set summary times. Set advance alerts inside each task. All-day items are due at 11:59 PM. Check device Focus / Do Not Disturb and notification previews.

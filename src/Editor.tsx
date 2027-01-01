@@ -115,6 +115,7 @@ type Props = {
   onClose: () => void
   onDelete: (t: Task) => void
   enabled: boolean
+  siren: boolean
 }
 export function Editor({
   task,
@@ -127,6 +128,7 @@ export function Editor({
   onClose,
   onDelete,
   enabled,
+  siren,
 }: Props) {
   const [t, set] = useState(task)
   const [category, setCategory] = useState(false)
@@ -394,23 +396,36 @@ export function Editor({
                 </p>
               </div>
             )}
+            {t.time && siren && (
+              <label className="switch-row">
+                30-second siren at task time
+                <input
+                  type="checkbox"
+                  checked={t.alarm !== false}
+                  onChange={(e) => change({ alarm: e.target.checked })}
+                />
+              </label>
+            )}
             <div>
               <span className="label-title">
                 <Bell />
-                Reminders {!t.time && '· due at 11:59 PM'}
+                {t.time && siren && t.alarm !== false ? 'Advance reminders' : 'Reminders'}{' '}
+                {!t.time && '· due at 11:59 PM'}
               </span>
               <div className="flex flex-wrap gap-2 mt-2">
-                {Array.from(new Set([0, 10, 30, 60, 1440, ...t.reminders])).map((m) => (
-                  <button
-                    key={m}
-                    className="chip"
-                    type="button"
-                    aria-pressed={t.reminders.includes(m)}
-                    onClick={() => reminder(m)}
-                  >
-                    {m === 0 ? 'At time' : m === 60 ? '1 hr' : m === 1440 ? '1 day' : m + ' min'}
-                  </button>
-                ))}
+                {Array.from(new Set([0, 10, 30, 60, 1440, ...t.reminders]))
+                  .filter((m) => m > 0 || !t.time || !siren || t.alarm === false)
+                  .map((m) => (
+                    <button
+                      key={m}
+                      className="chip"
+                      type="button"
+                      aria-pressed={t.reminders.includes(m)}
+                      onClick={() => reminder(m)}
+                    >
+                      {m === 0 ? 'At time' : m === 60 ? '1 hr' : m === 1440 ? '1 day' : m + ' min'}
+                    </button>
+                  ))}
               </div>
               <div className="flex items-center gap-2 mt-2">
                 <input
@@ -440,7 +455,13 @@ export function Editor({
                   <Plus size={18} />
                 </button>
               </div>
-              {!enabled && <p className="hint mt-2">Use the bell in the header to enable notifications.</p>}
+              {!enabled && (
+                <p className="hint mt-2">
+                  {t.time && siren && t.alarm !== false
+                    ? 'Keep MyDay open for the siren. Use the bell to enable advance notifications.'
+                    : 'Use the bell in the header to enable notifications.'}
+                </p>
+              )}
             </div>
           </>
         )}

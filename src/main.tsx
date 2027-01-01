@@ -29,6 +29,8 @@ import './style.css'
 import './forms.css'
 import { Dashboard } from './Dashboard'
 import { Focus } from './Focus'
+import { AlarmDialog } from './Alarm'
+import { sirenEnabled } from './siren'
 import { Editor } from './Editor'
 import { Notifications, ProfilePage } from './Profile'
 import { CalendarPage, InsightsPage, PendingPage } from './pages'
@@ -108,6 +110,8 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
   const [now, setNow] = useState(() => new Date())
   const [online, setOnline] = useState(navigator.onLine)
   const [alertQueue, setAlerts] = useState<Alert[]>([])
+  const [ringing, setRinging] = useState<Alert[]>([])
+  const ring = useCallback((a: Alert) => setRinging((q) => [...q, a]), [])
   const [notice, notify] = useState<{ message: string; undo?: () => void }>()
   const [storageError, setStorageError] = useState(false)
   const current = useRef(initial)
@@ -229,7 +233,14 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
     const expanded = expandRepeats(data.tasks, localDay(wall), wall.toISOString())
     if (expanded !== data.tasks) commit({ ...data, tasks: expanded })
   }, [data, minute])
-  useEffect(() => startReminders(user, data, (a) => setAlerts((q) => [...q, a])), [user, data])
+  useEffect(
+    () =>
+      startReminders(user, data, (a) => {
+        if (a.siren) ring(a)
+        else setAlerts((q) => [...q, a])
+      }),
+    [user, data, ring],
+  )
   useEffect(() => {
     const url = new URL(location.href)
     const t = tasks.find((t) => t.id === url.searchParams.get('task'))
@@ -321,6 +332,14 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
     },
   }
   const reminder = alertQueue[0]
+  const alarmsOn = sirenEnabled(profile.notifications)
+  const ringingTasks = tasks.filter(
+    (t) => !t.completedAt && t.alarm !== false && ringing.some((a) => a.taskId === t.id),
+  )
+  const alarmTitles = ringing
+    .filter((a) => !a.taskId || ringingTasks.some((t) => t.id === a.taskId))
+    .map((a) => a.title)
+  const stopAlarm = () => setRinging([])
   const source = reminder && tasks.find((t) => t.id === reminder.taskId && !t.completedAt)
   const dismiss = () => setAlerts((q) => q.slice(1))
   return (
@@ -333,7 +352,7 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
           </button>
           <div className="head-actions">
             {!online && <WifiOff size={17} aria-label="Offline" />}
-            <Focus user={user} toast={toast} />
+            <Focus user={user} toast={toast} onAlarm={alarmsOn ? ring : undefined} />
             <button className="head-btn" aria-label="Search" onClick={search}>
               <Search />
             </button>
@@ -444,6 +463,7 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
       {popup && typeof popup === 'object' && (
         <Editor
           user={user}
+          siren={alarmsOn}
           enabled={
             profile.notifications.enabled &&
             !!localStorage.getItem('myday-notify-' + user) &&
@@ -462,6 +482,30 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
           }}
           onDelete={p.onDelete}
           onCategory={onCategory}
+        />
+      )}
+      {alarmsOn && alarmTitles.length > 0 && (
+        <AlarmDialog
+          titles={alarmTitles}
+          onStop={stopAlarm}
+          onSnooze={
+            ringingTasks.length
+              ? (minutes) => {
+                  const snoozeUntil = new Date(Date.now() + minutes * 60000).toISOString()
+                  upsert(ringingTasks.map((t) => ({ ...t, snoozeUntil })))
+                  stopAlarm()
+                  toast('Snoozed for ' + minutes + ' min')
+                }
+              : undefined
+          }
+          onComplete={
+            ringingTasks.length === 1
+              ? () => {
+                  p.onToggle(ringingTasks[0])
+                  stopAlarm()
+                }
+              : undefined
+          }
         />
       )}
       {!popup && reminder ? (

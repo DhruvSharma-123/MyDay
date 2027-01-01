@@ -7,6 +7,7 @@ export interface Alert {
   title: string
   body: string
   taskId?: string
+  siren?: boolean
 }
 export interface Settings {
   enabled: boolean
@@ -17,6 +18,7 @@ export interface Settings {
 }
 export interface ScheduledTask extends Recurring {
   title: string
+  alarm?: boolean
   snoozeUntil?: string
 }
 
@@ -58,8 +60,13 @@ function wallClock(now: Date, timezone: string) {
   return { date, instant, minutes: (ticks - Date.parse(date + 'T00:00:00Z')) / minute }
 }
 
-export function dueAlerts(tasks: ScheduledTask[], prefs: Settings, now = new Date()): Alert[] {
-  if (!prefs?.enabled) return []
+export function dueAlerts(
+  tasks: ScheduledTask[],
+  prefs: Settings,
+  now = new Date(),
+  inAppSiren = false,
+): Alert[] {
+  if (!prefs?.enabled && !inAppSiren) return []
   const wall = wallClock(now, prefs.timezone)
   const result: Alert[] = []
   const pending = expandRepeats(tasks, wall.date, now.toISOString(), wall.minutes).filter(
@@ -73,14 +80,23 @@ export function dueAlerts(tasks: ScheduledTask[], prefs: Settings, now = new Dat
   for (const t of pending) {
     const snooze = Date.parse(t.snoozeUntil ?? '')
     const title = t.title.slice(0, 120)
+    const siren = inAppSiren && t.alarm !== false && clock.test(t.time)
     if (inWindow(snooze, now.valueOf())) {
-      result.push({ key: t.id + ':snooze:' + snooze, title, body: 'Snoozed reminder', taskId: t.id })
+      if (prefs.enabled || siren)
+        result.push({ key: t.id + ':snooze:' + snooze, title, body: 'Snoozed reminder', taskId: t.id, siren })
     }
-    if (snooze > now.valueOf() - 5 * minute || !day.test(t.date)) continue
+    if (snooze > now.valueOf() || !day.test(t.date)) continue
     const time = clock.test(t.time) ? t.time : '23:59'
     const wallDue = Date.parse(t.date + 'T' + time + ':00Z')
     const due = wall.instant(wallDue)
     const key = t.id + ':' + due
+    // A timed deadline rings independently of advance offsets and browser permissions.
+    // A snooze that covers this deadline owns the alert, even if it ends in the same minute.
+    if (siren && current === due && !(snooze >= due)) {
+      result.push({ key: key + ':0', title, body: 'Due now', taskId: t.id, siren: true })
+      continue
+    }
+    if (!prefs.enabled || snooze > now.valueOf() - 5 * minute) continue
     const when = t.date === wall.date ? 'at ' + time : 'on ' + t.date + ' at ' + time
     if (prefs.overdue && inWindow(due + minute)) {
       result.push({ key: key + ':overdue', title, body: 'Overdue · Due ' + when, taskId: t.id })
@@ -103,6 +119,7 @@ export function dueAlerts(tasks: ScheduledTask[], prefs: Settings, now = new Dat
     }
   }
 
+  if (!prefs.enabled) return result
   for (const period of ['morning', 'evening'] as const) {
     const time = prefs[period]
     if (!clock.test(time) || !inWindow(wall.instant(Date.parse(wall.date + 'T' + time + ':00Z')))) continue

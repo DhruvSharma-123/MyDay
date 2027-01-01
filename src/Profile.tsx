@@ -18,6 +18,8 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import { Modal } from './Modal'
+import { TestSiren } from './Alarm'
+import { sirenEnabled, unlockAudio } from './siren'
 import * as cloud from './cloud'
 import type { Category, Data, Preferences, Profile } from './types'
 import { CategoryForm, CategoryIcon } from './Editor'
@@ -87,8 +89,26 @@ export function Notifications({
   }
   const active = prefs.enabled && mode && 'Notification' in window && Notification.permission === 'granted'
   return (
-    <Modal title="Notifications" onClose={onClose}>
+    <Modal title="Alarms & notifications" onClose={onClose}>
       <div className="form-stack">
+        <section className="soft-box">
+          <label className="switch-row">
+            <strong>30-second siren</strong>
+            <input
+              type="checkbox"
+              checked={sirenEnabled(prefs)}
+              onChange={(e) => {
+                if (e.target.checked) unlockAudio()
+                change({ siren: e.target.checked })
+              }}
+            />
+          </label>
+          <p className="hint mt-1 mb-3">
+            Rings at task times and when a focus timer ends. Keep MyDay open and your media volume on. Tap
+            Test siren to hear a 3-second preview.
+          </p>
+          <TestSiren />
+        </section>
         <div className="soft-box">
           <strong>
             {active
@@ -158,10 +178,12 @@ export function Notifications({
           </div>
         ))}
         <label>
-          In-app sound
+          Other reminder sounds
           <select
             value={prefs.sound}
-            onChange={(e) => change({ sound: e.target.value as Preferences['sound'] })}
+            onChange={(e) =>
+              change({ sound: e.target.value as Preferences['sound'], siren: sirenEnabled(prefs) })
+            }
           >
             <option value="bell">Bell</option>
             <option value="chime">Chime</option>

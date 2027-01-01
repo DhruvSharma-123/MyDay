@@ -78,7 +78,7 @@ test('rings at the deadline without permission, snoozes, rings again, and stops'
   expect((await probe(page)).notices).toEqual([])
 })
 
-test('the deadline siren replaces the system alert even with notifications enabled', async ({
+test('the deadline alarm sounds and sends one system notification when enabled', async ({
   page,
   context,
 }) => {
@@ -95,7 +95,7 @@ test('the deadline siren replaces the system alert even with notifications enabl
   await expect.poll(() => durations(page)).toEqual([30])
   await button(page, 'Stop alarm').click()
   await page.clock.fastForward(16_000)
-  expect((await probe(page)).notices).toEqual([])
+  expect((await probe(page)).notices).toEqual(['Library visit'])
   expect(await durations(page)).toEqual([30])
 })
 
@@ -111,7 +111,7 @@ test('completed tasks stay silent at the deadline', async ({ page }) => {
 
 test('the siren preview ends after three seconds without showing a notification', async ({ page }) => {
   await button(page, 'Notifications').click()
-  await button(page, 'Test siren').click()
+  await button(page, 'Test alarm').click()
   await expect.poll(() => durations(page)).toEqual([3])
   await expect.poll(async () => (await probe(page)).tones[0].ended, { timeout: 8000 }).toBe(true)
   expect((await probe(page)).notices).toEqual([])
@@ -130,7 +130,7 @@ test('a task can opt out of the deadline siren', async ({ page }) => {
   await page.getByRole('navigation').getByRole('button', { name: 'Add task' }).click()
   await page.getByLabel('Task name').fill('Silent task')
   await page.getByLabel('Time', { exact: true }).fill('12:00')
-  await page.getByLabel('30-second siren at task time').uncheck()
+  await page.getByLabel('30-second alarm at task time').uncheck()
   await button(page, 'Save task').click()
   await expect(button(page, 'Complete Silent task')).toBeVisible()
   await reachNoon(page)

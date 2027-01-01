@@ -29,7 +29,9 @@ export type Task = {
   updatedAt: string
 }
 export type Category = { id: string; name: string; icon: string; color: string }
+export type AlarmTone = 'pulse' | 'bell' | 'siren' | 'system'
 export type Preferences = {
+  tone?: AlarmTone
   enabled: boolean
   overdue: boolean
   morning: string

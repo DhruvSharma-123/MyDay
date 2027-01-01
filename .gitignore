@@ -20,3 +20,10 @@ uploads/
 private/
 .DS_Store
 Thumbs.db
+
+android/build/
+*.apk
+*.jks
+*.keystore
+*.pfx
+*.p12

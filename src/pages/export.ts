@@ -1,9 +1,12 @@
+import { nativeSave, nativePrint } from '../nativeFiles'
 import type { Category, Task } from '../types'
 import { localDay } from '../tasks'
 import { activeSeries, chronological } from './data'
 
 function download(text: string, mime: string, extension: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }))
+  const file = new Blob([text], { type: mime })
+  if (nativeSave(file, 'MyDay-' + localDay() + '.' + extension)) return
+  const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
   link.download = `MyDay-${localDay()}.${extension}`
@@ -263,6 +266,10 @@ export function exportPDF(tasks: Task[], categories: Category[]) {
     )
     if (task.notes) add(section, 'p', task.notes)
     for (const s of task.subtasks) add(section, 'div', `${s.done ? '☑' : '☐'} ${s.title}`)
+  }
+  if (nativePrint(doc)) {
+    frame.remove()
+    return
   }
   win.onafterprint = () => window.setTimeout(() => frame.remove(), 500)
   window.setTimeout(() => frame.remove(), 120_000)

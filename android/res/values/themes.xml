@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="MyDayTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#f4f7fd</item>
+        <item name="android:colorAccent">#246ff5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#f4f7fd</item>
+        <item name="android:statusBarColor">#f4f7fd</item>
+    </style>
+</resources>

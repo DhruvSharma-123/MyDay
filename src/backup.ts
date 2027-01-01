@@ -23,6 +23,7 @@ const backupSchema = z.object({
       evening: time,
       sound: z.enum(['bell', 'none', 'chime']),
       siren: z.boolean().optional(),
+      tone: z.enum(['pulse', 'siren', 'bell', 'system']).optional(),
       timezone: text,
     }),
   }),

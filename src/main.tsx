@@ -27,6 +27,7 @@ import logo from '@lobehub/icons-static-svg/icons/openai.svg'
 import { registerSW } from 'virtual:pwa-register'
 import './style.css'
 import './forms.css'
+import { android, usePhoneSchedule, useStatus } from './android'
 import { Dashboard } from './Dashboard'
 import { Focus } from './Focus'
 import { AlarmDialog } from './Alarm'
@@ -104,10 +105,16 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
   const [data, setData] = useState(initial)
   const [status, setStatus] = useState('Waiting for sync')
   const [page, setPage] = useState<Page>('home')
-  const [popup, setPopup] = useState<Popup>(null)
+  const device = useStatus()
+  const [popup, setPopup] = useState<Popup>(() =>
+    android && (!device.notifications || !device.exact) && !localStorage.getItem('myday-android-setup')
+      ? 'notifications'
+      : null,
+  )
   const [filter, setFilter] = useState<Filter>('pending')
   const [cycle, reset] = useState(0)
   const [now, setNow] = useState(() => new Date())
+  const phoneError = usePhoneSchedule(user, data, localDay(now))
   const [online, setOnline] = useState(navigator.onLine)
   const [alertQueue, setAlerts] = useState<Alert[]>([])
   const [ringing, setRinging] = useState<Alert[]>([])
@@ -242,6 +249,15 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
     [user, data, ring],
   )
   useEffect(() => {
+    if (!android) return
+    const tapped = (event: Event) => {
+      const t = tasks.find((t) => t.id === (event as CustomEvent<string>).detail)
+      if (t) setPopup(t)
+    }
+    window.addEventListener('myday-task', tapped)
+    return () => window.removeEventListener('myday-task', tapped)
+  }, [tasks])
+  useEffect(() => {
     const url = new URL(location.href)
     const t = tasks.find((t) => t.id === url.searchParams.get('task'))
     if (t) {
@@ -274,6 +290,7 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
     commit({ ...current.current, tasks: [...map.values()] })
   }
   function close() {
+    if (android && popup === 'notifications') localStorage.setItem('myday-android-setup', '1')
     setPopup(null)
   }
   function navigate(next: Page, f: Filter = 'pending') {
@@ -364,6 +381,12 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
             </button>
           </div>
         </header>
+        {android && (phoneError || device.error || !device.exact || !device.notifications) && (
+          <button className="btn mb-3" onClick={onNotify}>
+            <Bell size={16} />
+            {phoneError || device.error || 'Finish Android alarm setup'}
+          </button>
+        )}
         {storageError && (
           <div className="error" role="alert">
             Device storage failed. Keep this tab open and back up your tasks from Profile.{' '}
@@ -465,10 +488,12 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
           user={user}
           siren={alarmsOn}
           enabled={
-            profile.notifications.enabled &&
-            !!localStorage.getItem('myday-notify-' + user) &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
+            android
+              ? device.notifications && profile.notifications.enabled
+              : profile.notifications.enabled &&
+                !!localStorage.getItem('myday-notify-' + user) &&
+                'Notification' in window &&
+                Notification.permission === 'granted'
           }
           categories={profile.categories}
           tasks={tasks}
@@ -486,6 +511,7 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
       )}
       {alarmsOn && alarmTitles.length > 0 && (
         <AlarmDialog
+          tone={profile.notifications.tone}
           titles={alarmTitles}
           onStop={stopAlarm}
           onSnooze={
@@ -564,7 +590,7 @@ function Workspace({ user: { id: user, email }, initial }: { user: Identity; ini
     </>
   )
 }
-registerSW({ onRegisterError: () => console.warn('Offline cache unavailable') })
+if (!android) registerSW({ onRegisterError: () => console.warn('Offline cache unavailable') })
 createRoot(document.getElementById('root')!).render(
   <Boundary>
     <MotionConfig reducedMotion="user">

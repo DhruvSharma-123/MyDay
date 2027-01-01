@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# This job only runs on a fresh hosted runner. The emulator, test key and both
+# test-signed APKs are ephemeral. No debug bridge is enabled in the shipped app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+(cd android/build && sha256sum --check MyDay-unsigned.apk.sha256)
+sdk="${ANDROID_HOME:?Set ANDROID_HOME}"
+tools="$sdk/build-tools/35.0.0"
+platform="$sdk/platforms/android-35/android.jar"
+export PATH="$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$sdk/emulator:$PATH"
+tmp="$(mktemp -d)"
+export ANDROID_AVD_HOME="$tmp/avds"
+export ANDROID_SERIAL=emulator-5554
+mkdir -p "$ANDROID_AVD_HOME" "$tmp/classes"
+trap 'adb emu kill >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
+echo no | avdmanager create avd -n myday-ci -k 'system-images;android-35;google_apis;x86_64'
+emulator -avd myday-ci -port 5554 -no-window -no-boot-anim -noaudio -no-snapshot \
+  -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
+device=$!
+keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 2 \
+  -keystore "$tmp/test.p12" -storepass emulator-test -dname 'CN=MyDay CI test only'
+sign_test() {
+  "$tools/apksigner" sign --ks "$tmp/test.p12" --ks-pass pass:emulator-test \
+    --out "$2" "$1"
+  "$tools/apksigner" verify "$2"
+}
+sign_test android/build/MyDay-unsigned.apk "$tmp/app.apk"
+cat > "$tmp/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.myday.check">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <instrumentation android:name="app.myday.check.AlarmCheck" android:targetPackage="app.myday.reminders"/>
+  <application android:label="MyDay CI check" />
+</manifest>
+XML
+cat > "$tmp/AlarmCheck.java" <<'JAVA'
+package app.myday.check;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public class AlarmCheck extends Instrumentation {
+  @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+  private WebView find(View v) {
+    if (v instanceof WebView) return (WebView)v;
+    if (v instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup)v;
+      for (int i=0; i<group.getChildCount(); i++) {
+        WebView web = find(group.getChildAt(i));
+        if (web != null) return web;
+      }
+    }
+    return null;
+  }
+  private String eval(Activity a, String js) throws Exception {
+    ArrayBlockingQueue<String> out = new ArrayBlockingQueue<>(1);
+    runOnMainSync(() -> {
+      WebView view = find(a.getWindow().getDecorView());
+      if (view == null) out.offer("null");
+      else view.evaluateJavascript(js, result -> out.offer(String.valueOf(result)));
+    });
+    return out.poll(10,TimeUnit.SECONDS);
+  }
+  @Override public void onStart() {
+    Bundle result = new Bundle();
+    try {
+      String app = "app.myday.reminders";
+      Intent launch = new Intent(Intent.ACTION_MAIN).setClassName(app,app+".MainActivity")
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      Activity activity = startActivitySync(launch);
+      String ready = "!!(window.MyDayAndroid && document.querySelector('nav') && document.body.innerText.length>50)";
+      boolean rendered = false;
+      for (int i=0; i<40; i++) {
+        if ("true".equals(eval(activity, ready))) { rendered=true; break; }
+        Thread.sleep(500);
+      }
+      if (!rendered) throw new AssertionError("Dashboard did not render");
+      Thread.sleep(1500);
+      String status = eval(activity, "JSON.parse(MyDayAndroid.status())");
+      result.putString("status",status);
+      String script = "(()=>{let at=Date.now()+25000;MyDayAndroid.schedule(JSON.stringify({" +
+        "enabled:true,tone:'pulse',activeTaskIds:['ci'],events:[{" +
+        "taskId:'ci',id:'ci.test',title:'CI alarm',body:'Due',at,alarm:true}]}));return at})()";
+      long due = Long.parseLong(eval(activity,script));
+      boolean scheduled = false;
+      for (int i=0; i<15; i++) {
+        Thread.sleep(300);
+        if (Long.toString(due).equals(eval(activity, "JSON.parse(MyDayAndroid.status()).nextAt"))) {
+          scheduled=true; break;
+        }
+      }
+      if (!scheduled) throw new AssertionError("Native registration failed: " + eval(activity,"MyDayAndroid.status()"));
+      runOnMainSync(activity::finish);
+      result.putString("verified","dashboard-and-schedule");
+      finish(Activity.RESULT_OK,result);
+    } catch(Throwable t) {
+      result.putString("failure",t.toString());
+      finish(Activity.RESULT_CANCELED,result);
+    }
+  }
+}
+JAVA
+"$tools/aapt2" link -I "$platform" --manifest "$tmp/AndroidManifest.xml" -o "$tmp/check-raw.apk"
+javac --release 8 -classpath "$platform" -d "$tmp/classes" "$tmp/AlarmCheck.java"
+jar cf "$tmp/check.jar" -C "$tmp/classes" .
+"$tools/d8" --min-api 26 --lib "$platform" --output "$tmp" "$tmp/check.jar"
+(cd "$tmp" && zip -q -X check-raw.apk classes.dex)
+"$tools/zipalign" 4 "$tmp/check-raw.apk" "$tmp/check-unsigned.apk"
+sign_test "$tmp/check-unsigned.apk" "$tmp/check.apk"
+
+for _ in {1..150}; do
+  if ! kill -0 "$device" || [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then break; fi
+  sleep 2
+done
+if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != 1 ]]; then
+  tail -n 60 "$tmp/emulator.log"
+  exit 1
+fi
+app=app.myday.reminders
+adb shell wm dismiss-keyguard
+adb install "$tmp/app.apk"
+adb install "$tmp/check.apk"
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb shell appops set "$app" SCHEDULE_EXACT_ALARM allow
+adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/report"
+if ! grep -Fq 'verified=dashboard-and-schedule' "$tmp/report"; then
+  adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'
+  exit 1
+fi
+# Ensure the alarm wakes a stopped process. Force-stop would cancel all alarms.
+adb shell input keyevent KEYCODE_HOME
+adb shell am kill "$app"
+adb shell input keyevent KEYCODE_SLEEP
+sleep 2
+if [[ -n "$(adb shell pidof "$app" || true)" ]]; then
+  echo 'MyDay process remained active.'
+  exit 1
+fi
+for _ in {1..25}; do
+  if adb shell cmd notification list | grep -F "$app|304|" && \
+     adb shell dumpsys activity services "$app" | grep -F 'AlarmService'; then
+    echo 'Android posted notification 304 and ran AlarmService with the UI closed.'
+    exit 0
+  fi
+  sleep 2
+done
+adb logcat -d -t 100 AndroidRuntime:E ActivityManager:W '*:S'
+exit 1

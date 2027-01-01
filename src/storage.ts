@@ -1,3 +1,4 @@
+import { nativeSave } from './nativeFiles'
 import { openDB } from 'idb'
 import type { Data } from './types'
 import { mergeData } from './tasks'
@@ -25,6 +26,7 @@ export async function getFile(user: string, id: string): Promise<Blob | undefine
   return (await db).get('attachments', [user, id])
 }
 export function saveAs(file: Blob, name: string) {
+  if (nativeSave(file, name)) return
   const a = document.createElement('a')
   a.href = URL.createObjectURL(file)
   a.download = name

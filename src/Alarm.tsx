@@ -3,7 +3,8 @@ import { AlarmClock, Volume2, Square, Check } from 'lucide-react'
 import { Modal } from './Modal'
 import { alarmSeconds, playSiren } from './siren'
 
-export function TestSiren() {
+import type { AlarmTone } from './types'
+export function TestSiren({ tone }: { tone?: AlarmTone }) {
   const [status, setStatus] = useState<'playing' | 'blocked' | 'ended'>('ended')
   const stop = useRef<() => void>(() => {})
   useEffect(() => () => stop.current(), [])
@@ -13,7 +14,7 @@ export function TestSiren() {
         className="btn"
         onClick={() => {
           if (status === 'playing') stop.current()
-          else stop.current = playSiren(3, setStatus)
+          else stop.current = playSiren(3, setStatus, tone)
         }}
       >
         {status === 'playing' ? (
@@ -24,7 +25,7 @@ export function TestSiren() {
         ) : (
           <>
             <Volume2 size={17} />
-            Test siren
+            Test alarm
           </>
         )}
       </button>
@@ -38,23 +39,24 @@ export function TestSiren() {
 }
 
 type Props = {
+  tone?: AlarmTone
   titles: string[]
   onStop: () => void
   onSnooze?: (minutes: number) => void
   onComplete?: () => void
 }
-export function AlarmDialog({ titles, onStop, onSnooze, onComplete }: Props) {
+export function AlarmDialog({ tone, titles, onStop, onSnooze, onComplete }: Props) {
   const [state, setState] = useState<'playing' | 'blocked' | 'ended'>('playing')
   const previousCount = useRef(titles.length)
   const stop = useRef<() => void>(() => {})
   useEffect(() => {
-    stop.current = playSiren(alarmSeconds, setState)
+    stop.current = playSiren(alarmSeconds, setState, tone)
     return () => stop.current()
   }, [])
   useEffect(() => {
     // A later deadline should still ring if the previous dialog was left open.
     if (titles.length > previousCount.current && state === 'ended')
-      stop.current = playSiren(alarmSeconds, setState)
+      stop.current = playSiren(alarmSeconds, setState, tone)
     previousCount.current = titles.length
   }, [titles.length, state])
   function dismiss() {
@@ -76,7 +78,7 @@ export function AlarmDialog({ titles, onStop, onSnooze, onComplete }: Props) {
           <button
             className="btn"
             onClick={() => {
-              stop.current = playSiren(alarmSeconds, setState)
+              stop.current = playSiren(alarmSeconds, setState, tone)
             }}
           >
             <Volume2 size={17} />
@@ -84,7 +86,7 @@ export function AlarmDialog({ titles, onStop, onSnooze, onComplete }: Props) {
           </button>
         ) : (
           <p className="hint">
-            {state === 'playing' ? 'The siren stops automatically after 30 seconds.' : 'Sound ended'}
+            {state === 'playing' ? 'The alarm stops automatically after 30 seconds.' : 'Sound ended'}
           </p>
         )}
         <button className="btn primary" onClick={dismiss}>

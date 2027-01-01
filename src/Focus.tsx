@@ -1,3 +1,4 @@
+import { android } from './android'
 import { useEffect, useState } from 'react'
 import { Timer, Pause, Play, RotateCcw } from 'lucide-react'
 import { Modal } from './Modal'
@@ -22,7 +23,10 @@ export function Focus({
   const seconds = timer.end ? Math.max(0, Math.ceil((timer.end - now) / 1000)) : timer.remaining
   const label =
     String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
-  useEffect(() => localStorage.setItem(key, JSON.stringify(timer)), [timer, key])
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify(timer))
+    if (android) window.dispatchEvent(new Event('myday-focus'))
+  }, [timer, key])
   useEffect(() => {
     if (!timer.end) return
     const interval = window.setInterval(() => tick(Date.now()), 500)
@@ -37,6 +41,10 @@ export function Focus({
     const mode = timer.mode === 0 ? (round % 4 === 0 ? 2 : 1) : 0
     select(mode, lengths[mode], round)
     const message = modes[timer.mode] + ' finished. Ready for ' + modes[mode].toLowerCase() + '?'
+    if (android) {
+      setOpen(true)
+      return
+    }
     if (onAlarm && Date.now() - timer.end < 60000) {
       onAlarm({ title: modes[timer.mode] + ' finished', body: message })
       return
@@ -124,7 +132,11 @@ export function Focus({
                 <RotateCcw size={18} />
               </button>
             </div>
-            <p className="hint text-center">Keep MyDay open for the end-of-session alert.</p>
+            <p className="hint text-center">
+              {android
+                ? 'Check alarm permissions under the bell.'
+                : 'Keep MyDay open for the end-of-session alert.'}
+            </p>
           </div>
         </Modal>
       )}

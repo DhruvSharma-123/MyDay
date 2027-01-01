@@ -18,6 +18,7 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import { Modal } from './Modal'
+import { android, apkUrl, useStatus } from './android'
 import { TestSiren } from './Alarm'
 import { sirenEnabled, unlockAudio } from './siren'
 import * as cloud from './cloud'
@@ -25,7 +26,42 @@ import type { Category, Data, Preferences, Profile } from './types'
 import { CategoryForm, CategoryIcon } from './Editor'
 import { exportICS, exportPDF, exportCSV } from './pages/export'
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not finish. Please try again.')
+function AndroidDownload() {
+  if (android || /iPad|iPhone|iPod/.test(navigator.userAgent)) return null
+  return (
+    <div className="soft-box">
+      <strong>Android alarms with the screen off</strong>
+      <p className="hint mt-1 mb-3">
+        Install the Android app for local alarms when MyDay is closed. Save a backup in Profile first, then
+        restore it in the Android app.
+      </p>
+      <a className="text-btn" target="_blank" rel="noopener noreferrer" href={apkUrl}>
+        <Download size={16} />
+        Download MyDay for Android
+      </a>
+    </div>
+  )
+}
 export function PhoneHelp() {
+  if (android)
+    return (
+      <div className="phone-help">
+        <strong>Alarms on this phone</strong>
+        <p>
+          Open the bell and allow both notifications and Alarms &amp; reminders. Check your phone’s alarm
+          volume and Do Not Disturb settings. Force-stopping MyDay prevents alarms until you reopen the app.
+        </p>
+        <p>
+          To bring over saved tasks, choose Profile → Back up in the web app. Choose Profile → Restore here
+          and select the downloaded JSON file.
+        </p>
+        <p>
+          This Android version stores tasks on your phone. Open MyDay at least once a year to refresh
+          recurring alarms.
+        </p>
+      </div>
+    )
+
   return (
     <div className="phone-help">
       <strong>iPhone · iOS 16.4 or later</strong>
@@ -33,7 +69,8 @@ export function PhoneHelp() {
         Open the site in Safari. Tap Share → Add to Home Screen → Add. Launch MyDay from the new icon. Tap the
         bell, enable notifications and choose Allow.
       </p>
-      <strong>Android</strong>
+      <AndroidDownload />
+      <strong>Android browser</strong>
       <p>
         Use Chrome’s ⋮ menu → Add to Home screen → Install. Open MyDay, tap the bell and allow notifications.
         Check Chrome’s Site settings → Notifications if blocked.
@@ -56,6 +93,7 @@ export function Notifications({
   update: (p: Preferences) => void
   onClose: () => void
 }) {
+  const device = useStatus()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
@@ -91,52 +129,120 @@ export function Notifications({
   return (
     <Modal title="Alarms & notifications" onClose={onClose}>
       <div className="form-stack">
+        {android && (
+          <section className="soft-box form-stack">
+            <strong>Allow alarms when MyDay is closed</strong>
+            <p className="hint">
+              Grant both permissions. Android uses your phone’s alarm volume. Avoid force-stopping MyDay.
+            </p>
+            <button
+              className="btn"
+              onClick={() =>
+                device.notifications ? android?.openSoundSettings() : android?.requestNotifications()
+              }
+            >
+              {device.notifications ? 'Notifications allowed · Settings' : 'Allow notifications'}
+            </button>
+            {!device.exact ? (
+              <button className="btn primary" onClick={() => android?.requestExact()}>
+                Allow alarms &amp; reminders
+              </button>
+            ) : (
+              <p className="hint">Exact alarms allowed</p>
+            )}
+            {device.error && (
+              <p className="error" role="alert">
+                {device.error}
+              </p>
+            )}
+            {device.nextAt > 0 && (
+              <p className="hint">Next scheduled alert · {new Date(device.nextAt).toLocaleString()}</p>
+            )}
+            <button className="text-btn" onClick={() => android?.openSoundSettings()}>
+              Notification sound settings
+              <ChevronRight size={16} />
+            </button>
+          </section>
+        )}
         <section className="soft-box">
           <label className="switch-row">
-            <strong>30-second siren</strong>
+            <strong>30-second alarm</strong>
             <input
               type="checkbox"
               checked={sirenEnabled(prefs)}
               onChange={(e) => {
-                if (e.target.checked) unlockAudio()
+                if (!android && e.target.checked) unlockAudio()
                 change({ siren: e.target.checked })
               }}
             />
           </label>
           <p className="hint mt-1 mb-3">
-            Rings at task times and when a focus timer ends. Keep MyDay open and your media volume on. Tap
-            Test siren to hear a 3-second preview.
+            {android
+              ? 'Rings at task times and when a focus timer ends. Use Test alarm for a 3-second preview.'
+              : 'Keep MyDay visible with media volume on. Enable notifications below for a banner at task time. Chrome may pause alarms in the background.'}
           </p>
-          <TestSiren />
-        </section>
-        <div className="soft-box">
-          <strong>
-            {active
-              ? mode === 'push'
-                ? 'Web Push enabled'
-                : 'Browser reminders enabled'
-              : 'Reminders on this device'}
-          </strong>
-          <p className="hint mt-1">
-            {active && mode === 'push'
-              ? 'Your scheduled reminders can arrive when MyDay is closed.'
-              : 'Keep MyDay open for local reminders. Closed-app delivery needs a signed-in account and configured Web Push.'}
-          </p>
-          <div className="flex gap-2 flex-wrap mt-3">
-            <button
-              className="btn primary"
-              disabled={busy}
-              onClick={() => act(active ? 'disable' : 'enable')}
+          <label className="block mb-3">
+            Alarm sound
+            <select
+              value={!android && prefs.tone === 'system' ? 'pulse' : prefs.tone || 'pulse'}
+              onChange={(e) => change({ tone: e.target.value as Preferences['tone'] })}
             >
-              {busy ? 'Working…' : active ? 'Disable notifications' : 'Enable notifications'}
+              <option value="pulse">Power pulse</option>
+              <option value="siren">Siren</option>
+              <option value="bell">Repeating bell</option>
+              {android && <option value="system">Phone alarm sound</option>}
+            </select>
+          </label>
+          {android ? (
+            <button className="btn" onClick={() => android?.test(prefs.tone || 'pulse')}>
+              Test alarm
             </button>
-            {active && (
-              <button className="btn" disabled={busy} onClick={() => act('test')}>
-                Send test
-              </button>
-            )}
-          </div>
-        </div>
+          ) : (
+            <TestSiren key={prefs.tone} tone={prefs.tone} />
+          )}
+        </section>
+        {android ? (
+          <label className="switch-row">
+            Advance reminders and summaries
+            <input
+              type="checkbox"
+              checked={prefs.enabled}
+              onChange={(e) => change({ enabled: e.target.checked })}
+            />
+          </label>
+        ) : (
+          <>
+            <AndroidDownload />
+            <div className="soft-box">
+              <strong>
+                {active
+                  ? mode === 'push'
+                    ? 'Web Push enabled'
+                    : 'Browser reminders enabled'
+                  : 'Reminders on this device'}
+              </strong>
+              <p className="hint mt-1">
+                {active && mode === 'push'
+                  ? 'Your scheduled reminders can arrive when MyDay is closed.'
+                  : 'Keep MyDay open for local reminders. Closed-app delivery needs a signed-in account and configured Web Push.'}
+              </p>
+              <div className="flex gap-2 flex-wrap mt-3">
+                <button
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => act(active ? 'disable' : 'enable')}
+                >
+                  {busy ? 'Working…' : active ? 'Disable notifications' : 'Enable notifications'}
+                </button>
+                {active && (
+                  <button className="btn" disabled={busy} onClick={() => act('test')}>
+                    Send test
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}
@@ -147,62 +253,72 @@ export function Notifications({
             {info}
           </p>
         )}
-        <label className="switch-row">
-          Overdue alerts
-          <input
-            type="checkbox"
-            checked={prefs.overdue}
-            onChange={(e) => change({ overdue: e.target.checked })}
-          />
-        </label>
-        {(['morning', 'evening'] as const).map((k) => (
-          <div className="switch-row" key={k}>
-            <label className="flex items-center gap-2">
+        {(!android || prefs.enabled) && (
+          <>
+            {' '}
+            <label className="switch-row">
+              Overdue alerts
               <input
                 type="checkbox"
-                checked={!!prefs[k]}
-                onChange={(e) =>
-                  change({ [k]: e.target.checked ? (k === 'morning' ? '08:00' : '19:00') : '' })
-                }
+                checked={prefs.overdue}
+                onChange={(e) => change({ overdue: e.target.checked })}
               />
-              {k === 'morning' ? 'Morning schedule' : 'Evening pending work'}
             </label>
-            {prefs[k] && (
-              <input
-                type="time"
-                aria-label={k + ' summary time'}
-                value={prefs[k]}
-                onChange={(e) => change({ [k]: e.target.value })}
-              />
+            {(['morning', 'evening'] as const).map((k) => (
+              <div className="switch-row" key={k}>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={!!prefs[k]}
+                    onChange={(e) =>
+                      change({ [k]: e.target.checked ? (k === 'morning' ? '08:00' : '19:00') : '' })
+                    }
+                  />
+                  {k === 'morning' ? 'Morning schedule' : 'Evening pending work'}
+                </label>
+                {prefs[k] && (
+                  <input
+                    type="time"
+                    aria-label={k + ' summary time'}
+                    value={prefs[k]}
+                    onChange={(e) => change({ [k]: e.target.value })}
+                  />
+                )}
+              </div>
+            ))}
+          </>
+        )}
+        {!android && (
+          <>
+            {' '}
+            <label>
+              Other reminder sounds
+              <select
+                value={prefs.sound}
+                onChange={(e) =>
+                  change({ sound: e.target.value as Preferences['sound'], siren: sirenEnabled(prefs) })
+                }
+              >
+                <option value="bell">Bell</option>
+                <option value="chime">Chime</option>
+                <option value="none">Silent</option>
+              </select>
+            </label>
+            <p className="hint">
+              Times use {prefs.timezone}. Your operating system controls background notification sounds.
+            </p>
+            {prefs.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
+              <button
+                className="text-btn"
+                onClick={() => change({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
+              >
+                Use this device’s time zone
+              </button>
             )}
-          </div>
-        ))}
-        <label>
-          Other reminder sounds
-          <select
-            value={prefs.sound}
-            onChange={(e) =>
-              change({ sound: e.target.value as Preferences['sound'], siren: sirenEnabled(prefs) })
-            }
-          >
-            <option value="bell">Bell</option>
-            <option value="chime">Chime</option>
-            <option value="none">Silent</option>
-          </select>
-        </label>
-        <p className="hint">
-          Times use {prefs.timezone}. Your operating system controls background notification sounds.
-        </p>
-        {prefs.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
-          <button
-            className="text-btn"
-            onClick={() => change({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          >
-            Use this device’s time zone
-          </button>
+          </>
         )}
         <details>
-          <summary>Set up on iPhone or Android</summary>
+          <summary>{android ? 'Move tasks from your browser' : 'Set up on iPhone or Android'}</summary>
           <PhoneHelp />
         </details>
       </div>
@@ -404,7 +520,9 @@ export function ProfilePage({
             {user === 'guest'
               ? cloud.configured
                 ? 'Sign in for cloud sync. Local tasks are stored separately.'
-                : 'Local mode. Tasks are saved in this browser. Cloud sync, Google sign-in and closed-app push need Supabase setup.'
+                : android
+                  ? 'Local mode. Your tasks and alarms stay on this phone.'
+                  : 'Local mode. Tasks are saved in this browser. Cloud sync, Google sign-in and closed-app push need Supabase setup.'
               : status}
           </p>
           {user !== 'guest' ? (
@@ -533,7 +651,7 @@ export function ProfilePage({
       )}
       {dialog === 'auth' && <SignIn onClose={close} />}
       {dialog === 'install' && (
-        <Modal title="Install MyDay" onClose={close}>
+        <Modal title={android ? 'Android help' : 'Install MyDay'} onClose={close}>
           <PhoneHelp />
         </Modal>
       )}

@@ -1,4 +1,4 @@
-import type { Preferences } from './types'
+import type { AlarmTone, Preferences } from './types'
 
 export const alarmSeconds = 30
 export const sirenEnabled = (prefs: Preferences) => prefs.siren ?? prefs.sound !== 'none'
@@ -23,7 +23,7 @@ let stopPrevious: (() => void) | undefined
 
 // The audio clock runs the pitch sweep and cutoff even if JS timers are delayed.
 // No external assets, system volume changes, or loops left running after Stop.
-export function playSiren(seconds: number, report: (state: State) => void) {
+export function playSiren(seconds: number, report: (state: State) => void, tone: AlarmTone = 'pulse') {
   stopPrevious?.()
   const ctx = unlockAudio()
   if (!ctx) {
@@ -59,18 +59,36 @@ export function playSiren(seconds: number, report: (state: State) => void) {
     const end = t + seconds
     oscillator = ctx.createOscillator()
     volume = ctx.createGain()
-    oscillator.type = 'triangle'
+    oscillator.type = tone === 'bell' ? 'sine' : 'triangle'
     oscillator.frequency.setValueAtTime(620, t)
     volume.gain.setValueAtTime(0, t)
-    // A brief fade and breathing space between alternating rising and falling beeps.
-    for (let i = 0; i < seconds; i += 1.5) {
-      const at = t + i
-      oscillator.frequency.linearRampToValueAtTime(1060, at + 0.68)
-      oscillator.frequency.linearRampToValueAtTime(620, at + 1.42)
-      volume.gain.linearRampToValueAtTime(0.21, at + 0.09)
-      volume.gain.setValueAtTime(0.21, at + 1.32)
-      volume.gain.linearRampToValueAtTime(0, at + 1.42)
-      volume.gain.setValueAtTime(0, at + 1.5)
+    if (tone === 'siren') {
+      for (let i = 0; i < seconds; i += 1.5) {
+        const at = t + i
+        oscillator.frequency.linearRampToValueAtTime(1060, at + 0.68)
+        oscillator.frequency.linearRampToValueAtTime(620, at + 1.42)
+        volume.gain.linearRampToValueAtTime(0.27, at + 0.09)
+        volume.gain.setValueAtTime(0.27, at + 1.32)
+        volume.gain.linearRampToValueAtTime(0, at + 1.42)
+        volume.gain.setValueAtTime(0, at + 1.5)
+      }
+    } else if (tone === 'bell') {
+      for (let i = 0; i < seconds; i++) {
+        const at = t + i
+        oscillator.frequency.setValueAtTime(1140, at)
+        volume.gain.linearRampToValueAtTime(0.22, at + 0.012)
+        volume.gain.exponentialRampToValueAtTime(0.001, at + 0.97)
+        volume.gain.linearRampToValueAtTime(0, at + 1)
+      }
+    } else {
+      for (let i = 0; i < seconds; i += 0.5) {
+        const at = t + i
+        oscillator.frequency.setValueAtTime(i % 1 === 0 ? 840 : 1120, at)
+        volume.gain.linearRampToValueAtTime(0.36, at + 0.02)
+        volume.gain.setValueAtTime(0.36, at + 0.34)
+        volume.gain.linearRampToValueAtTime(0, at + 0.38)
+        volume.gain.setValueAtTime(0, at + 0.5)
+      }
     }
     oscillator.connect(volume).connect(ctx.destination)
     oscillator.onended = stop

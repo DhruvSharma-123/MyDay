@@ -1,3 +1,4 @@
+import { android } from './android'
 import { useState, useEffect } from 'react'
 import {
   Backpack,
@@ -398,7 +399,7 @@ export function Editor({
             )}
             {t.time && siren && (
               <label className="switch-row">
-                30-second siren at task time
+                30-second alarm at task time
                 <input
                   type="checkbox"
                   checked={t.alarm !== false}
@@ -458,7 +459,9 @@ export function Editor({
               {!enabled && (
                 <p className="hint mt-2">
                   {t.time && siren && t.alarm !== false
-                    ? 'Keep MyDay open for the siren. Use the bell to enable advance notifications.'
+                    ? android
+                      ? 'Use the bell to enable advance notifications.'
+                      : 'Keep MyDay open for sound. Tap the bell to enable notifications.'
                     : 'Use the bell in the header to enable notifications.'}
                 </p>
               )}

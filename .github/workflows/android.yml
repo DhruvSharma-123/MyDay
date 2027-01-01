@@ -1,0 +1,84 @@
+name: Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      emulator:
+        description: Verify an alarm on a disposable Android 15 emulator
+        type: boolean
+        default: true
+  push:
+    branches: [android-alarm, main]
+    paths:
+      - android/**
+      - .github/workflows/android.yml
+      - src/**
+      - public/**
+      - supabase/functions/_shared/**
+      - package*.json
+      - index.html
+      - vite.config.ts
+      - tsconfig.json
+
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Android SDK
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - run: npm ci
+      - run: npm run build
+        env:
+          BASE_PATH: /
+      - run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: android/build/MyDay-unsigned.apk*
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator:
+    name: Verify scheduled alert on Android 15
+    needs: build
+    if: github.event_name == 'push' || inputs.emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: android/build
+      - name: Prepare disposable emulator
+        run: |
+          if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+      - run: bash android/smoke.sh

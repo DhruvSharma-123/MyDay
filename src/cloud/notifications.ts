@@ -1,3 +1,4 @@
+import { android } from '../android'
 import { openDB } from 'idb'
 import type { Data, Preferences } from '../types'
 import { dueAlerts, type Alert } from '../../supabase/functions/_shared/alerts'
@@ -174,6 +175,7 @@ export async function disableNotifications() {
 }
 
 export function startReminders(userId: string, data: Data, onAlert: (alert: Alert) => void) {
+  if (android) return () => {}
   const prefs = data.profile.notifications
   const enabled = () => prefs.enabled && !!localStorage.getItem('myday-notify-' + userId)
   const siren = sirenEnabled(prefs)
@@ -197,7 +199,7 @@ export function startReminders(userId: string, data: Data, onAlert: (alert: Aler
         continue
       }
       notify(alert)
-      if (alert.siren) continue
+      if (!active) continue
       try {
         await show(alert, prefs.sound)
       } catch {

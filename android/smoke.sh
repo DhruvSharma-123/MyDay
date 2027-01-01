@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# This job only runs on a fresh hosted runner. The emulator, test key and both
+# This job only runs on a fresh hosted runner. The emulator, signing keys and
 # test-signed APKs are ephemeral. No debug bridge is enabled in the shipped app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,13 +25,29 @@ device=$!
 keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 2 \
   -keystore "$tmp/test.p12" -storepass emulator-test -dname 'CN=MyDay CI test only'
 sign_test() {
-  "$tools/apksigner" sign --ks "$tmp/test.p12" --ks-pass pass:emulator-test \
+  "$tools/apksigner" sign --ks "${3:-$tmp/test.p12}" --ks-pass pass:emulator-test \
     --out "$2" "$1"
   "$tools/apksigner" verify "$2"
 }
 sign_test android/build/MyDay-unsigned.apk "$tmp/app.apk"
+# These small signed fixtures live only in the test APK's assets. They never
+# replace the app on the device or require a connection to GitHub.
+mkdir -p "$tmp/fixtures"
+keytool -genkeypair -alias other -keyalg RSA -keysize 2048 -validity 2 \
+  -keystore "$tmp/other.p12" -storepass emulator-test -dname 'CN=Unrelated CI test key'
 cat > "$tmp/AndroidManifest.xml" <<'XML'
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.myday.check">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.myday.reminders"
+    android:versionName="123.0.0" android:versionCode="1230000">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <application android:hasCode="false" />
+</manifest>
+XML
+"$tools/aapt2" link -I "$platform" --manifest "$tmp/AndroidManifest.xml" -o "$tmp/update.apk"
+sign_test "$tmp/update.apk" "$tmp/fixtures/newer.bin"
+sign_test "$tmp/update.apk" "$tmp/fixtures/unrelated.bin" "$tmp/other.p12"
+cat > "$tmp/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.myday.check"
+    android:versionName="123.0.0" android:versionCode="1230000">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
   <instrumentation android:name="app.myday.check.AlarmCheck" android:targetPackage="app.myday.reminders"/>
   <application android:label="MyDay CI check" />
@@ -41,16 +57,55 @@ cat > "$tmp/AlarmCheck.java" <<'JAVA'
 package app.myday.check;
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
+import java.io.File;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 public class AlarmCheck extends Instrumentation {
   @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+  private File fixture(String name) throws Exception {
+    File apk=File.createTempFile("update-", ".apk",getTargetContext().getCacheDir());
+    try(InputStream input=getContext().getAssets().open(name+".bin")) {
+      Files.copy(input,apk.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+    return apk;
+  }
+  private void reject(Method verify,File apk,String version,String reason) throws Exception {
+    try {
+      verify.invoke(null,getTargetContext(),apk,version);
+    } catch(InvocationTargetException failure) {
+      if (failure.getCause() instanceof Exception) return;
+      throw failure;
+    }
+    throw new AssertionError("Updater accepted "+reason);
+  }
+  private void verifyUpdates(String current) throws Exception {
+    Context app=getTargetContext();
+    Method verify=app.getClassLoader().loadClass("app.myday.reminders.UpdateVerifier")
+        .getDeclaredMethod("verify",Context.class,File.class,String.class);
+    verify.setAccessible(true);
+    File newer=fixture("newer"), unrelated=fixture("unrelated");
+    try {
+      verify.invoke(null,app,newer,"123.0.0");
+      reject(verify,newer,"124.0.0","mismatched release metadata");
+      reject(verify,unrelated,"123.0.0","a different signing key");
+      reject(verify,new File(app.getApplicationInfo().sourceDir),current,"the installed version");
+      reject(verify,new File(getContext().getApplicationInfo().sourceDir),"123.0.0","a different package");
+    } finally {
+      newer.delete();
+      unrelated.delete();
+    }
+  }
   private WebView find(View v) {
     if (v instanceof WebView) return (WebView)v;
     if (v instanceof ViewGroup) {
@@ -94,6 +149,16 @@ public class AlarmCheck extends Instrumentation {
       }
       if (!rendered) throw new AssertionError("Dashboard did not render");
       Thread.sleep(1500);
+      String version=getTargetContext().getPackageManager().getPackageInfo(app,0).versionName;
+      verifyUpdates(version);
+      result.putString("verifier","newer accepted, wrong key/package/version rejected");
+      eval(activity,"document.querySelector('nav button[aria-label=Profile]').click()");
+      expect(activity,"document.body.innerText.includes('Updates') && document.body.innerText.includes('"+version+"')" +
+        " && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Update now' && !b.disabled)",
+        "Profile update button and version");
+      result.putString("updates","MyDay Alarm "+version+" update control visible");
+      eval(activity,"document.querySelector('nav button[aria-label=Home]').click()");
+      expect(activity,"!document.querySelector('.profile-page')","Back to dashboard");
       String status = eval(activity, "JSON.parse(MyDayAndroid.status())");
       result.putString("status",status);
       eval(activity,"document.querySelector('button[aria-label=Notifications]').click()");
@@ -149,7 +214,7 @@ public class AlarmCheck extends Instrumentation {
   }
 }
 JAVA
-"$tools/aapt2" link -I "$platform" --manifest "$tmp/AndroidManifest.xml" -o "$tmp/check-raw.apk"
+"$tools/aapt2" link -I "$platform" --manifest "$tmp/AndroidManifest.xml" -A "$tmp/fixtures" -o "$tmp/check-raw.apk"
 javac --release 8 -classpath "$platform" -d "$tmp/classes" "$tmp/AlarmCheck.java"
 jar cf "$tmp/check.jar" -C "$tmp/classes" .
 "$tools/d8" --min-api 26 --lib "$platform" --output "$tmp" "$tmp/check.jar"

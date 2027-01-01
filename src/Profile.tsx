@@ -20,6 +20,7 @@ import {
 import { Modal } from './Modal'
 import { android, apkUrl, useStatus } from './android'
 import { TestSiren } from './Alarm'
+import { Updates, installedVersion } from './Updates'
 import { sirenEnabled, unlockAudio } from './siren'
 import * as cloud from './cloud'
 import type { Category, Data, Preferences, Profile } from './types'
@@ -161,7 +162,7 @@ export function Notifications({
       <div className="form-stack">
         {android && (
           <section className="soft-box grid gap-2">
-            <p className="hint">MyDay Alarm 1.0.1</p>
+            <p className="hint">MyDay Alarm {installedVersion()}</p>
             <strong role="status">
               {!ready
                 ? 'Allow alarms when MyDay is closed'
@@ -541,6 +542,7 @@ export function ProfilePage({
     <div className="profile-page">
       <h1>Profile</h1>
       <div className="settings-grid">
+        {android && <Updates />}
         <section className="card">
           <div className="flex items-center gap-3">
             <span className="tint">
@@ -603,7 +605,7 @@ export function ProfilePage({
           </button>
           <button className="setting-row" onClick={() => setDialog('install')}>
             <Smartphone />
-            Install on your phone
+            {android ? 'Android help' : 'Install on your phone'}
             <ChevronRight />
           </button>
         </section>

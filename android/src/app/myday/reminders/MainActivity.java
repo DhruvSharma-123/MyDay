@@ -93,7 +93,8 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        // Only the packaged UI receives the bridge. No INTERNET permission is requested.
+        // Only native update requests access GitHub. The planner remains local.
+        settings.setBlockNetworkLoads(true);
         web.setWebViewClient(new PackagedClient());
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "MyDayAndroid");
@@ -121,12 +122,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        AppUpdater.resume(this);
         web.onResume();
         web.removeCallbacks(checkDeadline);
         web.post(checkDeadline);
         resumeUi();
     }
     @Override protected void onPause(){
+        AppUpdater.pause(this);
         web.removeCallbacks(checkDeadline);
         web.onPause();
         super.onPause();
@@ -206,6 +209,7 @@ public final class MainActivity extends Activity {
         @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean gesture,Message result){
             if(!gesture)return false;
             WebView link=new WebView(MainActivity.this);
+            link.getSettings().setBlockNetworkLoads(true);
             link.setWebViewClient(new WebViewClient(){
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                     openLink(req.getUrl());
@@ -273,6 +277,15 @@ public final class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        @JavascriptInterface public String updateStatus(){
+            return AppUpdater.status();
+        }
+        @JavascriptInterface public void updateApp(){
+            runOnUiThread(()->{
+                AppUpdater.update(MainActivity.this);
+                if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('myday-update'))",null);
+            });
+        }
         @JavascriptInterface public String status(){
             try {
                 JSONObject state=AlarmScheduler.health(MainActivity.this);
@@ -355,6 +368,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(printView!=null)printView.destroy();
                 printView=new WebView(MainActivity.this);
+                printView.getSettings().setBlockNetworkLoads(true);
                 printView.getSettings().setAllowFileAccess(false);
                 printView.setWebViewClient(new WebViewClient(){
                     @Override public void onPageFinished(WebView view,String url){

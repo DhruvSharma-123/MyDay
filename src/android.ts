@@ -7,6 +7,8 @@ import type { Data, AlarmTone } from './types'
 
 interface AlarmBridge {
   status(): string
+  updateStatus?(): string
+  updateApp?(): void
   requestNotifications(): void
   requestExact(): void
   openSoundSettings(): void

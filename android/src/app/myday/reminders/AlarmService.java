@@ -16,7 +16,7 @@ public final class AlarmService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
-    private AudioFocusRequest focus;
+
     private AudioTrack track;
     private MediaPlayer player;
     private int active;
@@ -63,37 +63,17 @@ public final class AlarmService extends Service {
         try {
             wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MyDay:alarm");
             wake.acquire(duration+5000L);
-            focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(ALARM)
-                .setOnAudioFocusChangeListener(change -> {
-                    if (active==startId && change<0) stopSelf(startId);
-                },main)
-                .build();
-            String tone=intent.getStringExtra("tone");
-            // On a cold start Android 15 can publish the new foreground
-            // service to audio policy after startForeground has returned.
-            main.postDelayed(() -> requestPlayback(startId,tone,0),150);
-        } catch (Exception unavailable) {
-            Log.w("MyDay","Alarm setup unavailable: "+unavailable.getClass().getSimpleName());
-        }
-        return START_NOT_STICKY;
-    }
-
-    private void requestPlayback(int startId,String tone,int attempt) {
-        if(active!=startId || focus==null) return;
-        try {
+            // Use the alarm stream as a short mixed alert. No media focus
+            // takeover, volume change, call access or Do Not Disturb override.
             AudioManager manager=getSystemService(AudioManager.class);
-            if(manager.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
-                if(attempt<3) {
-                    main.postDelayed(() -> requestPlayback(startId,tone,attempt+1),250L<<attempt);
-                } else Log.w("MyDay","No audio focus for alarm");
-                return;
-            }
+            if(manager.getMode()!=AudioManager.MODE_NORMAL) return START_NOT_STICKY;
+            String tone=intent.getStringExtra("tone");
             if("system".equals(tone)) playSystem();
             else playWave(tone);
         } catch (Exception unavailable) {
             Log.w("MyDay","Alarm audio unavailable: "+unavailable.getClass().getSimpleName());
         }
+        return START_NOT_STICKY;
     }
 
     private void playSystem() throws Exception {
@@ -139,10 +119,6 @@ public final class AlarmService extends Service {
         if(player!=null){
             player.release();
             player=null;
-        }
-        if(focus!=null) {
-            getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
-            focus=null;
         }
         if(wake!=null && wake.isHeld())wake.release();
         wake=null;

@@ -21,7 +21,7 @@ The APK bundles the planner and local OCR files. It has no Internet permission o
 
 The React app projects device-local dates and times into timestamps. The native bridge persists the alert queue and the selected tone in private SQLite storage. It sends only alert fields to the scheduler. Android schedules the next audible deadline with [AlarmManager.setAlarmClock](https://developer.android.com/develop/background-work/services/alarms/schedule) and the next ordinary reminder separately. The receiver re-arms the queue after delivery, reboot, permission grants and app updates. Delivery does not require a running WebView, a server or a push subscription.
 
-An audible deadline starts a bounded foreground media service and posts a private alarm notification. The player requests transient audio focus and uses Android's alarm audio stream for up to 30 seconds. Simultaneous deadlines share a single alarm. Android may defer ordinary reminders during idle time. [Android notification permissions](https://developer.android.com/develop/ui/views/notifications/notification-permission)
+An audible deadline starts a bounded foreground media service and posts a private alarm notification. The player mixes a short alert on Android's alarm audio stream for up to 30 seconds. It leaves media controls alone and skips playback during calls. Simultaneous deadlines share a single alarm. Android may defer ordinary reminders during idle time. [Android notification permissions](https://developer.android.com/develop/ui/views/notifications/notification-permission)
 
 ## Build and verification
 
@@ -35,7 +35,7 @@ bash android/build.sh
 (cd android/build && sha256sum --check MyDay-unsigned.apk.sha256)
 ```
 
-The [Android workflow](../.github/workflows/android.yml) produces the unsigned APK and a checksum. On a disposable Linux runner with KVM, it starts an Android 15 emulator, test-signs a copy, checks that the dashboard renders and schedules a deadline. It closes the UI, checks the process has exited, turns the screen off and checks for notification 304 and the running alarm service. The ephemeral test key is unrelated to release signing. The emulator cannot measure speaker volume on a physical phone.
+The [Android workflow](../.github/workflows/android.yml) produces the unsigned APK and a checksum. On a disposable Linux runner with KVM, it starts an Android 15 emulator, test-signs a copy, checks that the dashboard renders and schedules a deadline. It closes the UI, checks the process has exited, turns the screen off and checks for notification 304 and the alarm service with an active audio track. The ephemeral test key is unrelated to release signing. The emulator cannot measure speaker volume on a physical phone.
 
 Run the local waveform checks with a JDK.
 

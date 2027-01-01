@@ -137,9 +137,7 @@ export function Notifications({
             </p>
             <button
               className="btn"
-              onClick={() =>
-                device.notifications ? android?.openSoundSettings() : android?.requestNotifications()
-              }
+              onClick={() => android?.requestNotifications()}
             >
               {device.notifications ? 'Notifications allowed · Settings' : 'Allow notifications'}
             </button>
@@ -159,7 +157,7 @@ export function Notifications({
               <p className="hint">Next scheduled alert · {new Date(device.nextAt).toLocaleString()}</p>
             )}
             <button className="text-btn" onClick={() => android?.openSoundSettings()}>
-              Notification sound settings
+              Reminder notification sound
               <ChevronRight size={16} />
             </button>
           </section>
@@ -194,7 +192,11 @@ export function Notifications({
             </select>
           </label>
           {android ? (
-            <button className="btn" onClick={() => android?.test(prefs.tone || 'pulse')}>
+            <button
+              className="btn"
+              disabled={!device.notifications}
+              onClick={() => android?.test(prefs.tone || 'pulse')}
+            >
               Test alarm
             </button>
           ) : (

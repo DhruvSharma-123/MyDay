@@ -92,7 +92,7 @@ public final class AlarmScheduler {
         createChannels(c);
         Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE,c.getPackageName())
-            .putExtra(Settings.EXTRA_CHANNEL_ID,CHANNEL)
+            .putExtra(Settings.EXTRA_CHANNEL_ID,REMINDERS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         c.startActivity(intent);
     }
@@ -212,37 +212,44 @@ public final class AlarmScheduler {
     // The next loud deadline has its own alarm clock. A throttled advance reminder
     // must never hold it up, even while the device is idle.
     static synchronized void rearm(Context c) {
+        arm(c,0);
+        arm(c,1);
+    }
+
+    private static void arm(Context c,int loud) {
         SQLiteDatabase db=database(c);
         AlarmManager manager=c.getSystemService(AlarmManager.class);
         long now=System.currentTimeMillis();
-        db.execSQL("DELETE FROM events WHERE at<?",new Object[]{now-GRACE});
+        db.execSQL("DELETE FROM events WHERE loud=? AND at<?",new Object[]{loud,now-GRACE});
         boolean permitted=canSchedule(c) && notificationsEnabled(c) && "1".equals(get(db,"enabled"));
-        for(int loud=0;loud<2;loud++) {
-            PendingIntent operation=broadcast(c,TICK,loud,"");
-            long at=permitted?next(db,loud):0;
-            if(at==0) {
-                manager.cancel(operation);
-                continue;
-            }
-            try {
-                if(loud==1) manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now+100,at),open(c,"",null,1)),operation);
-                else manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(now+100,at),operation);
-            } catch (SecurityException revoked) {
-                manager.cancel(operation);
-            }
+        // Android starts the player directly for exact alarms. An ordinary
+        // reminder receiver never consumes or starts a deadline alarm.
+        PendingIntent operation=loud==1
+            ? PendingIntent.getForegroundService(c,1,new Intent(c,AlarmService.class).setAction(TICK),IMMUTABLE)
+            : broadcast(c,TICK,0,"");
+        long at=permitted?next(db,loud):0;
+        if(at==0) {
+            manager.cancel(operation);
+            return;
+        }
+        try {
+            if(loud==1) manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now+100,at),open(c,"",null,1)),operation);
+            else manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(now+100,at),operation);
+        } catch (SecurityException revoked) {
+            manager.cancel(operation);
         }
     }
 
-    static synchronized void dispatch(Context c) {
+    static synchronized Intent dispatch(Context c,int loud) {
         SQLiteDatabase db=database(c);
         long now=System.currentTimeMillis();
-        if (!"1".equals(get(db,"enabled")) || !notificationsEnabled(c) || !canSchedule(c)) return;
-        String[] due={String.valueOf(now-GRACE),String.valueOf(now)};
+        if (!"1".equals(get(db,"enabled")) || !notificationsEnabled(c) || !canSchedule(c)) return null;
+        String[] due={String.valueOf(loud),String.valueOf(now-GRACE),String.valueOf(now)};
         String token=UUID.randomUUID().toString();
         String title=null, body=null, task=null;
         int alarms=0;
         db.beginTransaction();
-        try (Cursor cursor=db.rawQuery("SELECT id,task,title,body,loud,at FROM events WHERE at BETWEEN ? AND ? ORDER BY loud DESC,at",due)) {
+        try (Cursor cursor=db.rawQuery("SELECT id,task,title,body,loud,at FROM events WHERE loud=? AND at BETWEEN ? AND ? ORDER BY at",due)) {
             while(cursor.moveToNext()) {
                 String id=cursor.getString(0);
                 String taskId=cursor.getString(1);
@@ -261,17 +268,18 @@ public final class AlarmScheduler {
                     notifications(c).notify("reminder",code,notification);
                 }
             }
-            db.execSQL("INSERT OR IGNORE INTO sent SELECT id,at FROM events WHERE at<=?",new Object[]{now});
-            db.execSQL("DELETE FROM events WHERE at<=?",new Object[]{now});
+            db.execSQL("INSERT OR IGNORE INTO sent SELECT id,at FROM events WHERE loud=? AND at<=?",new Object[]{loud,now});
+            db.execSQL("DELETE FROM events WHERE loud=? AND at<=?",new Object[]{loud,now});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
-            rearm(c);
+            arm(c,loud);
         }
         if(alarms>0) {
             if(alarms>1) body="Plus "+(alarms-1)+" other due "+(alarms==2?"task":"tasks");
-            launch(c,title,body,task,token,get(db,"tone"),false);
+            return playback(c,title,body,task,token,get(db,"tone"),false);
         }
+        return null;
     }
 
     // A five-minute snooze should also suppress the one-minute overdue message.
@@ -307,16 +315,10 @@ public final class AlarmScheduler {
         return builder.build();
     }
 
-    private static void launch(Context c,String title,String body,String task,String token,String tone,boolean test) {
-        Intent intent=new Intent(c,AlarmService.class)
+    private static Intent playback(Context c,String title,String body,String task,String token,String tone,boolean test) {
+        return new Intent(c,AlarmService.class)
             .putExtra("title",title).putExtra("body",body).putExtra("taskId",task)
             .putExtra("tone",tone).putExtra("test",test).putExtra("token",token);
-        try {
-            c.startForegroundService(intent);
-        } catch(RuntimeException denied) {
-            // OEMs can restrict foreground service starts. Still leave a visible reminder.
-            notifyFallback(c,intent);
-        }
     }
 
     static void notifyFallback(Context c,Intent event) {
@@ -326,7 +328,10 @@ public final class AlarmScheduler {
     }
 
     public static synchronized void test(Context c,String tone) {
-        if(notificationsEnabled(c)) launch(c,"MyDay","Alarm sound test","","",tone,true);
+        if(!notificationsEnabled(c)) return;
+        Intent preview=playback(c,"MyDay","Alarm sound test","","",tone,true);
+        try { c.startForegroundService(preview); }
+        catch(RuntimeException denied) { notifyFallback(c,preview); }
     }
 
     static synchronized void action(Context c, String token, boolean snooze) {

@@ -25,7 +25,9 @@ public final class AlarmService extends Service {
         return null;
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+    @Override public int onStartCommand(Intent request, int flags, int startId) {
+        Intent intent=request!=null && AlarmScheduler.TICK.equals(request.getAction())
+                ? AlarmScheduler.dispatch(this,1) : request;
         if (intent == null) {
             stopSelf(startId);
             return START_NOT_STICKY;
@@ -39,7 +41,7 @@ public final class AlarmService extends Service {
         try {
             startForeground(AlarmScheduler.RINGING,notification);
         } catch (RuntimeException denied) {
-            Log.w("MyDay","Alarm service blocked by Android");
+            Log.w("MyDay","Alarm service blocked by Android",denied);
             AlarmScheduler.notifyFallback(this,intent);
             stopSelf(startId);
             return START_NOT_STICKY;
@@ -68,7 +70,10 @@ public final class AlarmService extends Service {
                     if (active==startId && change<0) stopSelf(startId);
                 },main)
                 .build();
-            if(manager.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return START_NOT_STICKY;
+            if(manager.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
+                Log.w("MyDay","No audio focus for alarm");
+                return START_NOT_STICKY;
+            }
             String tone=intent.getStringExtra("tone");
             if("system".equals(tone)) playSystem();
             else playWave(tone);
@@ -108,6 +113,7 @@ public final class AlarmService extends Service {
         if(track.write(samples,0,samples.length)!=samples.length)throw new IllegalStateException("Partial alarm buffer");
         if(track.setLoopPoints(0,samples.length,-1)!=AudioTrack.SUCCESS)throw new IllegalStateException("No loop");
         track.play();
+        if (track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING) Log.i("MyDay","Alarm playback started");
     }
 
     private void release() {

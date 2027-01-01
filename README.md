@@ -11,12 +11,25 @@ MyDay is a personal planner for tasks, deadlines, recurring schedules and focus 
 3. Tap a task to edit it, or its circle to finish. On touchscreens, swipe right to complete or left to delete. Deletion requires confirmation. **Pending** includes unscheduled work. Items remain overdue with their original deadlines until you finish or explicitly reschedule them.
 4. In **Calendar**, switch between month, week and day. Drag an event onto a new day or hour on desktop. On a phone, tap to edit or use the reschedule button in **Pending**. A recurring series projects future dates and creates individual tasks when due. Ending the repeat rule on the latest occurrence stops the series.
 5. **Daily progress** measures completed tasks due today divided by all tasks due today. The completed card covers all dates. **Insights** uses actual completion dates for counts, streaks and category charts. **Up next** favors overdue tasks, imminent deadlines and then today’s higher-priority work.
-6. Use the timer for focus and short or long breaks. A long break follows every fourth focus session. The timer uses a target time and survives refreshes. Keep the app open for its completion alert.
+6. Use the timer for focus and short or long breaks. A long break follows every fourth focus session. The timer survives refreshes. Keep the browser open for its completion alert, or use the Android app for screen-off alarms.
 7. The floating **ChatGPT** link opens the official HTTPS URL in a new tab. Your device may route it to the official app. The link includes no task data. **Copy Pending Tasks** copies just titles, deadlines and priorities. You decide whether and where to paste.
 
 ## Install and enable notifications
 
-Timed tasks and focus timers use a **30-second siren** while MyDay is running. Tap the **bell → Test siren** for a three-second sample. Use your phone’s media volume. The alarm has **Stop** and task snooze controls for 5, 10 or 30 minutes. Switch it off in the bell panel or on a specific timed task. All-day tasks have no siren. The alarm works independently of browser notification permission. Earlier reminders and summaries still use the notification preferences below.
+### Android alarms with the screen off
+
+1. In the old MyDay browser app, choose **Profile → Back up**. Keep this JSON file private. The two apps have separate storage.
+2. [Download MyDay Alarm for Android](https://github.com/DhruvSharma-123/MyDay/releases/latest/download/MyDay.apk) from this repository. Open the APK and follow Android's installation prompts.
+3. In **MyDay Alarm**, tap the bell. Use **Allow notifications** and **Allow alarms & reminders**. Return to MyDay and check for **Exact alarms allowed**.
+4. Use **Profile → Restore** to import your backup. Restore replaces the Android app's current data. Check that your tasks and attachments are present before removing your old copy.
+5. Open the bell again. Enable **30-second alarm**, choose **Power pulse**, **Siren**, **Repeating bell** or **Phone alarm sound**, then tap **Test alarm**. The three-second test uses the phone's alarm volume. Use **Reminder notification sound** to change the separate sound for ordinary alerts.
+6. Save a timed task two minutes ahead with **30-second alarm at task time** on. Check **Next scheduled alert** under the bell. Return to the Home screen and lock the phone. The notification has **Stop** and **Snooze 5 min** actions. Turn on **Advance reminders and summaries** separately if desired.
+
+The APK runs offline without an account or server. Keep permissions enabled, check Do Not Disturb, and reopen after a force-stop or time zone change. [Android build, troubleshooting and verification](docs/android.md)
+
+### Browser and home screen app
+
+Timed tasks and focus timers use a **30-second alarm** while MyDay is running. Tap the **bell → Alarm sound** to change the tone and **Test alarm** for a three-second sample. Use your phone’s media volume. The alarm has **Stop** and task snooze controls for 5, 10 or 30 minutes. Switch it off in the bell panel or on a specific timed task. All-day tasks have no siren. The alarm works independently of browser notification permission. Enable notifications for a system banner as well.
 
 Keep MyDay visible and the screen awake for the best chance of on-time sound. After reopening the app, tap anywhere to allow audio. Chrome can [suspend background timers](https://developer.chrome.com/docs/web-platform/page-lifecycle-api) and [require interaction before sound](https://developer.chrome.com/blog/autoplay). The custom siren cannot run after closing the app. Web Push uses system notification sounds.
 
@@ -54,7 +67,8 @@ For browser tests, install Google Chrome, run the build, then run `npm run test:
 | Tasks, categories, calendar, statistics, focus, offline storage, local imports, exports and ChatGPT link | No account or paid API key |
 | Email sign-in, private attachments and cross-device sync | [Create Supabase project, run migrations, configure public frontend values](docs/cloud.md) |
 | Google login | Enable Google in Supabase Auth with the OAuth client and redirect URL |
-| Closed-app reminders and summaries | Register VAPID keys, deploy `send-reminders`, set Vault secrets, sign in, then enable notifications on each device |
+| Android offline alarms | Install MyDay Alarm and allow notifications and exact alarms. No cloud account required |
+| Closed-browser reminders and summaries | Register VAPID keys, deploy `send-reminders`, set Vault secrets, sign in, then enable notifications on each device |
 | Optional AI for handwriting and difficult layouts | [Configure the vision provider and deploy the consent-gated function](docs/import.md#optional-ai-for-handwriting-and-difficult-schedules) |
 
 For local cloud development, copy `.env.example` to `.env.local` and fill the public values only. Frontend values beginning with `VITE_` are bundled into JavaScript. Keep service credentials, VAPID private keys, OAuth secrets, cron credentials and AI keys in the appropriate server or provider secret stores. Never commit private documents, credentials or backups.

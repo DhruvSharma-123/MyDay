@@ -142,19 +142,22 @@ adb shell input keyevent KEYCODE_HOME
 adb shell am kill "$app"
 adb shell input keyevent KEYCODE_SLEEP
 sleep 2
+adb logcat -c
 if [[ -n "$(adb shell pidof "$app" || true)" ]]; then
   echo 'MyDay process remained active.'
   exit 1
 fi
-for _ in {1..25}; do
-  if adb shell cmd notification list | grep -F "$app|304|" && \
-     adb shell dumpsys activity services "$app" | grep -F 'AlarmService'; then
-    echo 'Android posted notification 304 and ran AlarmService with the UI closed.'
+for _ in {1..21}; do
+  if adb shell cmd notification list | grep -F "$app|304|null|" && \
+     adb shell dumpsys activity services "$app" | grep -F 'AlarmService' && \
+     adb logcat -d -s MyDay:I | grep -F 'Alarm playback started'; then
+    echo 'Android posted notification 304 and started audio playback with the UI closed.'
     adb shell dumpsys audio | grep -i -E 'usage=USAGE_ALARM|usage: USAGE_ALARM' | tail -n 5 || true
     adb logcat -d -s MyDay:W
     exit 0
   fi
   sleep 2
 done
-adb logcat -d -t 100 AndroidRuntime:E ActivityManager:W '*:S'
+adb logcat -d | grep -E 'app.myday.reminders|AlarmService|MyDay|AndroidRuntime|ForegroundServiceStart' | tail -n 80 || true
+adb shell dumpsys alarm | grep -F "$app" | tail -n 20 || true
 exit 1

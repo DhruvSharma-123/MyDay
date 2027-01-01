@@ -18,6 +18,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 String action = intent.getAction();
                 if (AlarmScheduler.TICK.equals(action)) {
                     AlarmScheduler.dispatch(app,0);
+                } else if (AlarmScheduler.RECOVER.equals(action)) {
+                    AlarmScheduler.recover(app,false);
                 } else if (AlarmScheduler.STOP.equals(action) || AlarmScheduler.SNOOZE.equals(action)) {
                     AlarmScheduler.action(app, intent.getStringExtra("token"), AlarmScheduler.SNOOZE.equals(action));
                 } else {

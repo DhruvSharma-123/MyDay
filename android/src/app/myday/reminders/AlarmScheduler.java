@@ -17,12 +17,17 @@ public final class AlarmScheduler {
     private static final String REMINDERS = "myday_reminders_v1";
     private static final String ACTION = "app.myday.reminders.";
     static final String TICK = ACTION + "TICK";
+    static final String RECOVER = ACTION + "RECOVER";
     static final String STOP = ACTION + "STOP";
     static final String SNOOZE = ACTION + "SNOOZE";
     static final int RINGING = 304;
     private static final int ORDINARY = 305;
     private static final int IMMUTABLE = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-    private static final long GRACE = 60_000L;
+    private static final long GRACE = 300_000L;
+    private static final String TEST = "device-check";
+    static volatile long foregroundAt;
+    static volatile Intent live;
+    private static volatile String schedulingError="";
     private static Store store;
 
     private AlarmScheduler() {}
@@ -88,11 +93,11 @@ public final class AlarmScheduler {
             && notifications(c).getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
-    public static void channelSettings(Context c) {
+    public static void channelSettings(Context c,boolean alarm) {
         createChannels(c);
         Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE,c.getPackageName())
-            .putExtra(Settings.EXTRA_CHANNEL_ID,REMINDERS)
+            .putExtra(Settings.EXTRA_CHANNEL_ID,alarm?CHANNEL:REMINDERS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         c.startActivity(intent);
     }
@@ -113,6 +118,7 @@ public final class AlarmScheduler {
             JSONArray active = options.optJSONArray("activeTaskIds");
             HashSet<String> ids = new HashSet<>();
             ids.add("focus");
+            if(options.optBoolean("siren",true)) ids.add(TEST);
             if (active != null) {
                 for (int i=0; i<active.length(); i++) ids.add(active.optString(i));
             }
@@ -139,7 +145,7 @@ public final class AlarmScheduler {
                             String task = event.optString("taskId","");
                             long at = event.getLong("at");
                             if (active == null) ids.add(task);
-                            if (id.length()>512 || task.length()>512 || id.isEmpty() || at<floor) continue;
+                            if (id.length()>1024 || task.length()>512 || id.isEmpty() || at<floor) continue;
                             insert.bindString(1,id);
                             insert.bindLong(2,at);
                             insert.bindString(3,task);
@@ -197,6 +203,43 @@ public final class AlarmScheduler {
         return (a==0 || b==0) ? Math.max(a,b) : Math.min(a,b);
     }
 
+    static void record(Context c,String result) {
+        c.getSharedPreferences("delivery",0).edit().putString("last",result)
+                .putLong("time",System.currentTimeMillis()).apply();
+    }
+
+    static synchronized JSONObject health(Context c) throws JSONException {
+        SQLiteDatabase db=database(c);
+        long testAt=0;
+        try(Cursor rows=db.rawQuery("SELECT min(at) FROM events WHERE task=?",new String[]{TEST})){
+            if(rows.moveToFirst()) testAt=rows.getLong(0);
+        }
+        android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);
+        int stream=android.media.AudioManager.STREAM_ALARM;
+        int volume=Math.round(100f*audio.getStreamVolume(stream)/Math.max(1,audio.getStreamMaxVolume(stream)));
+        int filter=notifications(c).getCurrentInterruptionFilter();
+        SharedPreferences history=c.getSharedPreferences("delivery",0);
+        boolean ready=notificationsEnabled(c)&&canSchedule(c)&&schedulingError.isEmpty();
+        return new JSONObject().put("notifications",notificationsEnabled(c)).put("exact",canSchedule(c))
+                .put("volume",volume).put("restricted",Build.VERSION.SDK_INT>=28 && c.getSystemService(ActivityManager.class).isBackgroundRestricted())
+                .put("dnd",filter==NotificationManager.INTERRUPTION_FILTER_NONE || filter==NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                .put("last",history.getString("last","")).put("lastAt",history.getLong("time",0))
+                .put("error",schedulingError).put("testAt",testAt)
+                .put("nextAlarm",ready?next(db,1):0).put("nextAt",ready?nextAt(c):0);
+    }
+
+    static synchronized void toggleTest(Context c,String tone) {
+        SQLiteDatabase db=database(c);
+        if(db.delete("events","task=?",new String[]{TEST})==0 && canSchedule(c) && notificationsEnabled(c)){
+            long at=System.currentTimeMillis()+30000L;
+            put(db,"tone",clip(tone,20));
+            put(db,"enabled","1");
+            db.execSQL("INSERT INTO events VALUES(?,?,?,?,?,1,1)",new Object[]{
+                    TEST+at,at,TEST,"MyDay alarm check","Scheduled 30 seconds ago"});
+        }
+        arm(c,1);
+    }
+
     private static PendingIntent broadcast(Context c, String action, int code, String token) {
         Intent intent = new Intent(c,AlarmReceiver.class).setAction(action).putExtra("token",token);
         return PendingIntent.getBroadcast(c,code,intent,IMMUTABLE);
@@ -227,23 +270,52 @@ public final class AlarmScheduler {
         PendingIntent operation=loud==1
             ? PendingIntent.getForegroundService(c,1,new Intent(c,AlarmService.class).setAction(TICK),IMMUTABLE)
             : broadcast(c,TICK,0,"");
-        long at=permitted?next(db,loud):0;
+        long queued=next(db,loud);
+        if(loud==1) {
+            foregroundAt=queued;
+            schedulingError="";
+        }
+        long at=permitted?queued:0;
+        PendingIntent backup=loud==1?broadcast(c,RECOVER,4,""):null;
         if(at==0) {
             manager.cancel(operation);
+            if(backup!=null)manager.cancel(backup);
             return;
         }
         try {
             if(loud==1) manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now+100,at),open(c,"",null,1)),operation);
             else manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(now+100,at),operation);
-        } catch (SecurityException revoked) {
+        } catch (RuntimeException denied) {
+            schedulingError="Android could not schedule the alert. Check Alarms & reminders access.";
             manager.cancel(operation);
+        }
+        // Different wake-up path when a device delays a service PendingIntent.
+        // Successful dispatch cancels or moves this backup to the next event.
+        if(backup!=null) {
+            try { manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(now,at)+5000L,backup); }
+            catch(RuntimeException denied) { manager.cancel(backup); }
         }
     }
 
     static synchronized Intent dispatch(Context c,int loud) {
+        return dispatch(c,loud,false);
+    }
+
+    static synchronized void recover(Context c,boolean foreground) {
+        Intent event=dispatch(c,1,foreground);
+        if(event==null) return;
+        try { c.startForegroundService(event); }
+        catch(RuntimeException blocked) { notifyFallback(c,event); }
+    }
+
+    private static Intent dispatch(Context c,int loud,boolean foreground) {
         SQLiteDatabase db=database(c);
         long now=System.currentTimeMillis();
-        if (!"1".equals(get(db,"enabled")) || !notificationsEnabled(c) || !canSchedule(c)) return null;
+        if (!"1".equals(get(db,"enabled"))) return null;
+        if (!foreground && (!notificationsEnabled(c) || !canSchedule(c))) {
+            record(c,"Permission unavailable at the alarm time");
+            return null;
+        }
         String[] due={String.valueOf(loud),String.valueOf(now-GRACE),String.valueOf(now)};
         String token=UUID.randomUUID().toString();
         String title=null, body=null, task=null;
@@ -277,7 +349,9 @@ public final class AlarmScheduler {
         }
         if(alarms>0) {
             if(alarms>1) body="Plus "+(alarms-1)+" other due "+(alarms==2?"task":"tasks");
-            return playback(c,title,body,task,token,get(db,"tone"),false);
+            record(c,"Alarm received. Starting sound");
+            live=playback(c,title,body,task,token,get(db,"tone"),false);
+            return live;
         }
         return null;
     }
@@ -322,6 +396,8 @@ public final class AlarmScheduler {
     }
 
     static void notifyFallback(Context c,Intent event) {
+        record(c,"Android blocked the player. Check battery settings");
+        if(!notificationsEnabled(c))return;
         Notification fallback=builder(c,REMINDERS,event.getStringExtra("title"),event.getStringExtra("body"),
                 event.getStringExtra("taskId"),event.getStringExtra("token"),RINGING).setAutoCancel(true).build();
         notifications(c).notify("fallback",RINGING,fallback);
@@ -353,7 +429,9 @@ public final class AlarmScheduler {
     }
 
     private static void silence(Context c) {
+        live=null;
         c.stopService(new Intent(c,AlarmService.class));
         notifications(c).cancel(RINGING);
+        notifications(c).cancel("fallback",RINGING);
     }
 }

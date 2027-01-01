@@ -1,4 +1,4 @@
-import { android } from './android'
+import { android, useStatus } from './android'
 import { useState, useEffect } from 'react'
 import {
   Backpack,
@@ -138,6 +138,28 @@ export function Editor({
   const [files, setFiles] = useState(new Map<string, File>())
   const [busy, setBusy] = useState(false)
   const [custom, setCustom] = useState('')
+  const device = useStatus()
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!android || !t.time) return
+    setNow(Date.now())
+    const tick = setInterval(() => setNow(Date.now()), 10000)
+    return () => clearInterval(tick)
+  }, [t.time, t.date])
+  function alarmWarning() {
+    if (!android || !t.time || !t.date || t.completedAt) return
+    const at = new Date(t.date + 'T' + t.time).getTime()
+    if (at + 60000 <= now) return 'This time has passed. Choose a future time for a new alarm.'
+    if (!siren) return 'Task alarms are off. Open the bell and turn on the 30-second alarm.'
+    if (t.alarm === false) return 'The 30-second alarm is off for this task.'
+    if (!device.notifications || !device.exact)
+      return 'Open the bell and allow notifications and exact alarms for screen-off alerts.'
+    if (device.error) return device.error
+    if (device.volume === 0) return 'Alarm volume is muted. Open the bell to raise it.'
+    if (device.restricted) return 'Android may delay this alarm. Open the bell to check battery settings.'
+    if (device.dnd) return 'Do Not Disturb is on. Check whether your phone allows alarms.'
+  }
+  const warning = alarmWarning()
   const change = (patch: Partial<Task>) => {
     set((prev) => ({ ...prev, ...patch }))
     setError('')
@@ -561,6 +583,11 @@ export function Editor({
           </div>
         ))}
         <div className="form-end">
+          {!error && warning && (
+            <p className="error" role="status">
+              {warning}
+            </p>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}

@@ -10,6 +10,10 @@ interface AlarmBridge {
   requestNotifications(): void
   requestExact(): void
   openSoundSettings(): void
+  scheduleTest?(tone: string): void
+  openBatterySettings?(): void
+  openVolume?(): void
+  openAlarmSettings?(): void
   schedule(json: string): void
   test(tone: string): void
   stop(): void
@@ -22,7 +26,19 @@ declare global {
 export const android = typeof window === 'undefined' ? undefined : window.MyDayAndroid
 export const apkUrl = 'https://github.com/DhruvSharma-123/MyDay/releases/latest/download/MyDay.apk'
 export const refreshNative = 'myday-resume'
-type Status = { notifications: boolean; exact: boolean; nextAt: number; error: string }
+type Status = {
+  notifications: boolean
+  exact: boolean
+  nextAt: number
+  error: string
+  nextAlarm?: number
+  volume?: number
+  restricted?: boolean
+  dnd?: boolean
+  last?: string
+  lastAt?: number
+  testAt?: number
+}
 interface PhoneEvent {
   id: string
   taskId: string
@@ -66,7 +82,8 @@ export function phoneSchedule(data: Data, focus?: FocusSession, now = new Date()
   const enabled = siren || prefs.enabled
   const events: PhoneEvent[] = []
   const activeTaskIds: string[] = []
-  const min = now.getTime() - 45000
+  // A minute picker must accept the entire current minute, including :45–:59.
+  const min = now.getTime() - 60000
   const through = localDay(addYears(now, 1))
   const tasks = expandRepeats(data.tasks, localDay(now), now.toISOString())
   const daily = new Map<string, { count: number; titles: string[] }>()
@@ -164,7 +181,7 @@ export function phoneSchedule(data: Data, focus?: FocusSession, now = new Date()
       'focus',
     )
   events.sort((a, b) => a.at - b.at || Number(b.alarm) - Number(a.alarm))
-  return { enabled, tone, events: events.slice(0, 20000), activeTaskIds }
+  return { enabled, siren, tone, events: events.slice(0, 20000), activeTaskIds }
 }
 
 export function usePhoneSchedule(user: string, data: Data, date: string) {

@@ -38,6 +38,35 @@ public final class MainActivity extends Activity {
     private Uri capture;
     private File export;
     private volatile String error = "";
+    private AlertDialog alarmDialog;
+    private Intent shownAlarm;
+    private final Runnable checkDeadline = new Runnable(){
+        @Override public void run(){
+            if(web==null || isFinishing())return;
+            long at=AlarmScheduler.foregroundAt;
+            if(at>0 && at<=System.currentTimeMillis()) {
+                try { AlarmScheduler.recover(MainActivity.this,true); }
+                catch(RuntimeException e) { AlarmScheduler.record(MainActivity.this,"Could not start alarm"); }
+            }
+            Intent event=AlarmScheduler.live;
+            if(event!=shownAlarm){
+                if(alarmDialog!=null)alarmDialog.dismiss();
+                shownAlarm=event;
+                if(event!=null){
+                    String token=event.getStringExtra("token");
+                    alarmDialog=new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(event.getStringExtra("title"))
+                        .setMessage(event.getStringExtra("body"))
+                        .setPositiveButton("Stop alarm",(dialog,which)->AlarmScheduler.action(MainActivity.this,token,false))
+                        .setNegativeButton("Snooze 5 min",(dialog,which)->AlarmScheduler.action(MainActivity.this,token,true))
+                        .setOnCancelListener(dialog->AlarmScheduler.action(MainActivity.this,token,false))
+                        .show();
+                }
+                web.evaluateJavascript("window.dispatchEvent(new Event('myday-scheduled'))",null);
+            }
+            web.postDelayed(this,500);
+        }
+    };
 
     @SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
     @Override protected void onCreate(Bundle saved) {
@@ -93,9 +122,12 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         web.onResume();
+        web.removeCallbacks(checkDeadline);
+        web.post(checkDeadline);
         resumeUi();
     }
     @Override protected void onPause(){
+        web.removeCallbacks(checkDeadline);
         web.onPause();
         super.onPause();
     }
@@ -112,6 +144,7 @@ public final class MainActivity extends Activity {
              result -> {if(!"true".equals(result))moveTaskToBack(true);});
     }
     @Override protected void onDestroy() {
+        if(alarmDialog!=null)alarmDialog.dismiss();
         if(chooser!=null)chooser.onReceiveValue(null);
         if(printView!=null)printView.destroy();
         web.removeJavascriptInterface("MyDayAndroid");
@@ -242,9 +275,9 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public String status(){
             try {
-                return new JSONObject().put("notifications",AlarmScheduler.notificationsEnabled(MainActivity.this))
-                   .put("exact",AlarmScheduler.canSchedule(MainActivity.this))
-                   .put("nextAt",AlarmScheduler.nextAt(MainActivity.this)).put("error",error).toString();
+                JSONObject state=AlarmScheduler.health(MainActivity.this);
+                if(!error.isEmpty())state.put("error",error);
+                return state.toString();
             }catch(Exception ex){return "{\"error\":\"Check Android permissions\"}";}
         }
         @JavascriptInterface public void schedule(String json){
@@ -271,7 +304,23 @@ public final class MainActivity extends Activity {
                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName()))));
         }
         @JavascriptInterface public void openSoundSettings(){
-            runOnUiThread(()->AlarmScheduler.channelSettings(MainActivity.this));
+            runOnUiThread(()->AlarmScheduler.channelSettings(MainActivity.this,false));
+        }
+        @JavascriptInterface public void openAlarmSettings(){
+            runOnUiThread(()->AlarmScheduler.channelSettings(MainActivity.this,true));
+        }
+        @JavascriptInterface public void openBatterySettings(){
+            runOnUiThread(()->launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:"+getPackageName()))));
+        }
+        @JavascriptInterface public void openVolume(){
+            runOnUiThread(()->getSystemService(android.media.AudioManager.class).adjustStreamVolume(
+                    android.media.AudioManager.STREAM_ALARM,android.media.AudioManager.ADJUST_SAME,
+                    android.media.AudioManager.FLAG_SHOW_UI));
+        }
+        @JavascriptInterface public void scheduleTest(String tone){
+            try { AlarmScheduler.toggleTest(MainActivity.this,tone); }
+            catch(RuntimeException ex) {message("Could not schedule a test. Check your alarm settings.");}
         }
         @JavascriptInterface public void test(String tone){
             runOnUiThread(()->AlarmScheduler.test(MainActivity.this,tone));

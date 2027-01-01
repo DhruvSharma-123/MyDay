@@ -71,6 +71,14 @@ public class AlarmCheck extends Instrumentation {
     });
     return out.poll(10,TimeUnit.SECONDS);
   }
+  private void expect(Activity a, String js, String step) throws Exception {
+    for(int i=0;i<30;i++) {
+      if("true".equals(eval(a,js))) return;
+      Thread.sleep(200);
+    }
+    throw new AssertionError(step+" failed: "+eval(a,"document.body.innerText.slice(-700)")+
+      " / "+eval(a,"MyDayAndroid.status()"));
+  }
   @Override public void onStart() {
     Bundle result = new Bundle();
     try {
@@ -88,20 +96,37 @@ public class AlarmCheck extends Instrumentation {
       Thread.sleep(1500);
       String status = eval(activity, "JSON.parse(MyDayAndroid.status())");
       result.putString("status",status);
-      String script = "(()=>{let at=Date.now()+25000;MyDayAndroid.schedule(JSON.stringify({" +
-        "enabled:true,tone:'pulse',activeTaskIds:['ci'],events:[{" +
-        "taskId:'ci',id:'ci.test',title:'CI alarm',body:'Due',at,alarm:true}]}));return at})()";
-      long due = (long)Double.parseDouble(eval(activity,script));
-      boolean scheduled = false;
-      for (int i=0; i<15; i++) {
-        Thread.sleep(300);
-        if (due == (long)Double.parseDouble(eval(activity, "JSON.parse(MyDayAndroid.status()).nextAt"))) {
-          scheduled=true; break;
-        }
-      }
-      if (!scheduled) throw new AssertionError("Native registration failed: " + eval(activity,"MyDayAndroid.status()"));
+      eval(activity,"document.querySelector('button[aria-label=Notifications]').click()");
+      expect(activity,"!!document.querySelector('dialog[open] option[value=bell]')","Alarm options");
+      eval(activity,"(()=>{const el=document.querySelector('dialog[open] option[value=bell]').parentElement;" +
+        "el.value='bell';el.dispatchEvent(new Event('change',{bubbles:true}))})()");
+      expect(activity,"document.querySelector('dialog[open] select').value==='bell'","Repeating bell");
+      eval(activity,"document.querySelector('dialog[open] button[aria-label=Close]').click()");
+      expect(activity,"!document.querySelector('dialog[open]')","Close alarm settings");
+      // Exercise the shipped editor, React state and scheduling hook. The test
+      // only reads the native status, never writes to the alarm bridge.
+      eval(activity,"document.querySelector('nav button.fab').click()");
+      expect(activity,"!!document.querySelector('dialog[open] form input[required]')","Open editor");
+      // Round up to a real local minute boundary 25–85 seconds ahead.
+      long due = ((System.currentTimeMillis()+84999L)/60000L)*60000L;
+      result.putString("dueMillis",Long.toString(due));
+      String fill = "(()=>{const d=new Date("+due+"),pad=n=>String(n).padStart(2,'0');" +
+        "const put=(sel,value)=>{const el=document.querySelector('dialog[open] form '+sel);" +
+        "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);" +
+        "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))};" +
+        "put('input[required]','L');" +
+        "put('input[type=date]',d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()));" +
+        "put('input[type=time]',pad(d.getHours())+':'+pad(d.getMinutes()));return true})()";
+      if(!"true".equals(eval(activity,fill))) throw new AssertionError("Could not enter task L");
+      expect(activity,"!!document.querySelector('dialog[open] form input[type=checkbox]:checked')",
+        "Default timed alarm enabled");
+      eval(activity,"document.querySelector('dialog[open] form .form-end button.primary').click()");
+      expect(activity,"!document.querySelector('dialog[open] form input[required]')","Save task");
+      expect(activity,"JSON.parse(MyDayAndroid.status()).nextAt==="+due,"Native registration");
+      result.putString("scheduled",eval(activity,"JSON.parse(MyDayAndroid.status())"));
+      Thread.sleep(800);
       runOnMainSync(activity::finish);
-      result.putString("verified","dashboard-and-schedule");
+      result.putString("verified","editor-and-schedule");
       finish(Activity.RESULT_OK,result);
     } catch(Throwable t) {
       result.putString("failure",t.toString());
@@ -133,7 +158,7 @@ adb install "$tmp/check.apk"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$app" SCHEDULE_EXACT_ALARM allow
 adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/report"
-if ! grep -Fq 'verified=dashboard-and-schedule' "$tmp/report"; then
+if ! grep -Fq 'verified=editor-and-schedule' "$tmp/report"; then
   adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'
   exit 1
 fi
@@ -147,14 +172,19 @@ if [[ -n "$(adb shell pidof "$app" || true)" ]]; then
   echo 'MyDay process remained active.'
   exit 1
 fi
-for _ in {1..21}; do
+adb shell dumpsys power | grep -E 'mWakefulness=(Asleep|Dozing)'
+adb shell dumpsys alarm | grep -F "$app" | tail -n 12 || true
+for _ in {1..55}; do
   if adb shell cmd notification list | grep -F "$app|304|null|" && \
      adb shell dumpsys activity services "$app" | grep -F 'AlarmService' && \
      adb logcat -d -s MyDay:I | grep -F 'Alarm playback started'; then
-    echo 'Android posted notification 304 and started audio playback with the UI closed.'
-    adb shell dumpsys audio | grep -i -E 'usage=USAGE_ALARM|usage: USAGE_ALARM' | tail -n 5 || true
-    adb logcat -d -s MyDay:W
-    exit 0
+    pid="$(adb shell pidof "$app" | tr -d '\r')"
+    if [[ -n "$pid" ]] && adb shell dumpsys audio | grep -F "/$pid " | grep -F 'state:started' | \
+       grep -F 'usage=USAGE_ALARM' | grep -F 'mutedState:none'; then
+      echo 'Saved task L in MyDay. Android posted notification 304 and started unmuted alarm audio with the UI closed.'
+      adb logcat -d -s MyDay:W
+      exit 0
+    fi
   fi
   sleep 2
 done

@@ -29,7 +29,8 @@ public final class AlarmService extends Service {
         Intent intent=request!=null && AlarmScheduler.TICK.equals(request.getAction())
                 ? AlarmScheduler.dispatch(this,1) : request;
         if (intent == null) {
-            stopSelf(startId);
+            // The foreground check may already have claimed this same tick.
+            if(active==0)stopSelf(startId);
             return START_NOT_STICKY;
         }
         release();
@@ -43,7 +44,7 @@ public final class AlarmService extends Service {
         } catch (RuntimeException denied) {
             Log.w("MyDay","Alarm service blocked by Android",denied);
             AlarmScheduler.notifyFallback(this,intent);
-            stopSelf(startId);
+            stopSelf();
             return START_NOT_STICKY;
         }
         main.postDelayed(() -> {
@@ -58,7 +59,7 @@ public final class AlarmService extends Service {
             } else {
                 stopForeground(STOP_FOREGROUND_REMOVE);
             }
-            stopSelf(startId);
+            stopSelf();
         },duration);
         try {
             wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MyDay:alarm");
@@ -66,27 +67,40 @@ public final class AlarmService extends Service {
             // Use the alarm stream as a short mixed alert. No media focus
             // takeover, volume change, call access or Do Not Disturb override.
             AudioManager manager=getSystemService(AudioManager.class);
-            if(manager.getMode()!=AudioManager.MODE_NORMAL) return START_NOT_STICKY;
+            if(manager.getMode()==AudioManager.MODE_IN_CALL || manager.getMode()==AudioManager.MODE_IN_COMMUNICATION){
+                AlarmScheduler.record(this,"Notification posted. Audio paused during call");
+                return START_NOT_STICKY;
+            }
+            if(manager.getStreamVolume(AudioManager.STREAM_ALARM)==0)
+                AlarmScheduler.record(this,"Alarm volume is zero");
             String tone=intent.getStringExtra("tone");
             if("system".equals(tone)) playSystem();
             else playWave(tone);
         } catch (Exception unavailable) {
             Log.w("MyDay","Alarm audio unavailable: "+unavailable.getClass().getSimpleName());
+            AlarmScheduler.record(this,"Alarm audio could not start");
+            try { playSystem(); } catch(Exception ignored) {}
         }
         return START_NOT_STICKY;
     }
 
     private void playSystem() throws Exception {
         Uri uri=RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-        if(uri==null)return;
+        if(uri==null){ playWave("pulse");return; }
         player=new MediaPlayer();
         player.setAudioAttributes(ALARM);
         player.setDataSource(this,uri);
         player.setLooping(true);
         player.setOnPreparedListener(p -> {
-            if(player==p)p.start();
+            if(player==p){p.start();played();}
         });
-        player.setOnErrorListener((p,what,extra)->true);
+        player.setOnErrorListener((p,what,extra)->{
+            if(player==p && track==null) {
+                try { playWave("pulse"); }
+                catch(RuntimeException unavailable) { AlarmScheduler.record(this,"Phone sound unavailable"); }
+            }
+            return true;
+        });
         player.prepareAsync();
     }
 
@@ -106,7 +120,14 @@ public final class AlarmService extends Service {
         if(track.write(samples,0,samples.length)!=samples.length)throw new IllegalStateException("Partial alarm buffer");
         if(track.setLoopPoints(0,samples.length,-1)!=AudioTrack.SUCCESS)throw new IllegalStateException("No loop");
         track.play();
-        if (track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING) Log.i("MyDay","Alarm playback started");
+        if (track.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING) throw new IllegalStateException("Audio inactive");
+        played();
+    }
+
+    private void played() {
+        Log.i("MyDay","Alarm playback started");
+        int volume=getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_ALARM);
+        AlarmScheduler.record(this,volume==0?"Alarm volume is zero":"Alarm playback started");
     }
 
     private void release() {

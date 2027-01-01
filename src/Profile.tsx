@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Bell,
   ClipboardCopy,
@@ -26,6 +26,15 @@ import type { Category, Data, Preferences, Profile } from './types'
 import { CategoryForm, CategoryIcon } from './Editor'
 import { exportICS, exportPDF, exportCSV } from './pages/export'
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not finish. Please try again.')
+const alarmDate = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+const refreshSchedule = () => window.dispatchEvent(new Event('myday-scheduled'))
 function AndroidDownload() {
   if (android || /iPad|iPhone|iPod/.test(navigator.userAgent)) return null
   return (
@@ -98,6 +107,27 @@ export function Notifications({
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [mode, setMode] = useState(localStorage.getItem('myday-notify-' + user) || '')
+  const ready = device.notifications && device.exact
+  const testing = !!device.testAt && device.testAt > Date.now()
+  useEffect(() => {
+    if (!android) return
+    const timer = window.setInterval(
+      () => {
+        if (!document.hidden) refreshSchedule()
+      },
+      testing ? 1000 : 5000,
+    )
+    return () => clearInterval(timer)
+  }, [testing])
+  function scheduleTest() {
+    setError('')
+    try {
+      android?.scheduleTest?.(prefs.tone || 'pulse')
+      refreshSchedule()
+    } catch {
+      setError('Could not change the test alarm. Check permissions and try again.')
+    }
+  }
   const change = (patch: Partial<Preferences>) => update({ ...prefs, ...patch })
   async function act(action: 'enable' | 'disable' | 'test') {
     setBusy(true)
@@ -130,36 +160,68 @@ export function Notifications({
     <Modal title="Alarms & notifications" onClose={onClose}>
       <div className="form-stack">
         {android && (
-          <section className="soft-box form-stack">
-            <strong>Allow alarms when MyDay is closed</strong>
-            <p className="hint">
-              Grant both permissions. Android uses your phone’s alarm volume. Avoid force-stopping MyDay.
-            </p>
-            <button
-              className="btn"
-              onClick={() => android?.requestNotifications()}
-            >
-              {device.notifications ? 'Notifications allowed · Settings' : 'Allow notifications'}
-            </button>
-            {!device.exact ? (
+          <section className="soft-box grid gap-2">
+            <p className="hint">MyDay Alarm 1.0.1</p>
+            <strong role="status">
+              {!ready
+                ? 'Allow alarms when MyDay is closed'
+                : !sirenEnabled(prefs)
+                  ? 'Task alarms are off'
+                  : device.nextAlarm
+                    ? 'Next alarm · ' + alarmDate(device.nextAlarm)
+                    : 'No timed alarms scheduled'}
+            </strong>
+            {ready ? (
+              <p className="hint">Exact alarms allowed · Notifications allowed</p>
+            ) : (
+              <p className="hint">
+                Allow notifications and exact alarms to receive alerts with the screen off.
+              </p>
+            )}
+            {!device.notifications && (
+              <button className="btn primary" onClick={() => android?.requestNotifications()}>
+                Allow notifications
+              </button>
+            )}
+            {!device.exact && (
               <button className="btn primary" onClick={() => android?.requestExact()}>
                 Allow alarms &amp; reminders
               </button>
-            ) : (
-              <p className="hint">Exact alarms allowed</p>
             )}
             {device.error && (
               <p className="error" role="alert">
                 {device.error}
               </p>
             )}
-            {device.nextAt > 0 && (
-              <p className="hint">Next scheduled alert · {new Date(device.nextAt).toLocaleString()}</p>
+            {device.nextAt > 0 && device.nextAt !== device.nextAlarm && (
+              <p className="hint">Next scheduled alert · {alarmDate(device.nextAt)}</p>
             )}
-            <button className="text-btn" onClick={() => android?.openSoundSettings()}>
-              Reminder notification sound
-              <ChevronRight size={16} />
-            </button>
+            {device.last && (
+              <p className="hint" role="status">
+                Last alert{device.lastAt ? ' · ' + alarmDate(device.lastAt) : ''}
+                <br />
+                {device.last}
+              </p>
+            )}
+            {device.volume === 0 && <p className="error">Alarm volume is muted. Raise it to hear alarms.</p>}
+            {device.dnd && (
+              <p className="error">Do Not Disturb is on. Check that your phone allows alarms in this mode.</p>
+            )}
+            {device.restricted && (
+              <p className="error">Android is restricting MyDay in the background. Check battery settings.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {android.openVolume && (
+                <button className="chip" onClick={() => android?.openVolume?.()}>
+                  Alarm volume{typeof device.volume === 'number' ? ' · ' + device.volume + '%' : ''}
+                </button>
+              )}
+              {android.openBatterySettings && (
+                <button className="chip" onClick={() => android?.openBatterySettings?.()}>
+                  Battery settings
+                </button>
+              )}
+            </div>
           </section>
         )}
         <section className="soft-box">
@@ -192,26 +254,58 @@ export function Notifications({
             </select>
           </label>
           {android ? (
-            <button
-              className="btn"
-              disabled={!device.notifications}
-              onClick={() => android?.test(prefs.tone || 'pulse')}
-            >
-              Test alarm
-            </button>
+            <>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="btn"
+                  disabled={!device.notifications}
+                  onClick={() => android?.test(prefs.tone || 'pulse')}
+                >
+                  Test alarm
+                </button>
+                {android.scheduleTest && (
+                  <button
+                    className="btn primary"
+                    disabled={!testing && (!ready || !sirenEnabled(prefs))}
+                    onClick={scheduleTest}
+                  >
+                    {testing ? 'Cancel test' : 'Test in 30 seconds'}
+                  </button>
+                )}
+              </div>
+              {testing && device.testAt && (
+                <p className="hint mt-2" role="status">
+                  Test set for {alarmDate(device.testAt)}. Lock the phone now to check screen-off delivery.
+                </p>
+              )}
+            </>
           ) : (
             <TestSiren key={prefs.tone} tone={prefs.tone} />
           )}
         </section>
         {android ? (
-          <label className="switch-row">
-            Advance reminders and summaries
-            <input
-              type="checkbox"
-              checked={prefs.enabled}
-              onChange={(e) => change({ enabled: e.target.checked })}
-            />
-          </label>
+          <>
+            <div className="grid gap-3">
+              {android.openAlarmSettings && (
+                <button className="text-btn" onClick={() => android?.openAlarmSettings?.()}>
+                  Task alarm notifications
+                  <ChevronRight size={16} />
+                </button>
+              )}
+              <button className="text-btn" onClick={() => android?.openSoundSettings()}>
+                Reminder notification sound
+                <ChevronRight size={16} />
+              </button>
+            </div>
+            <label className="switch-row">
+              Advance reminders and summaries
+              <input
+                type="checkbox"
+                checked={prefs.enabled}
+                onChange={(e) => change({ enabled: e.target.checked })}
+              />
+            </label>
+          </>
         ) : (
           <>
             <AndroidDownload />

@@ -4,6 +4,20 @@ import { emptyData, newTask } from './tasks'
 
 const now = new Date('2030-04-15T22:00:00')
 describe('Phone alarm scheduling', () => {
+  it('keeps task L throughout its selected 03:54 minute, even at 03:54:59', () => {
+    const data = emptyData()
+    const task = { ...newTask('2027-01-02', '03:54'), title: 'L' }
+    data.tasks = [task]
+    const due = new Date('2027-01-02T03:54:00').getTime()
+    for (const offset of [-90000, 0, 45001, 59999]) {
+      expect(phoneSchedule(data, undefined, new Date(due + offset)).events).toMatchObject([
+        { at: due, taskId: task.id, alarm: true },
+      ])
+    }
+    expect(phoneSchedule(data, undefined, new Date(due + 61000)).events).toEqual([])
+    data.tasks = [{ ...task, alarm: false }]
+    expect(phoneSchedule(data, undefined, new Date(due)).events).toEqual([])
+  })
   it('schedules a timed alert for 22:10 while normal browser notifications are off', () => {
     const data = emptyData()
     const task = {

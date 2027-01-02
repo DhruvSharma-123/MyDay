@@ -4,7 +4,11 @@
 
 ## On your phone
 
-**Updating from 1.0.0** — Choose **Profile → Back up** for a safety copy, open the new APK and tap **Update**. Keep the installed app and its data. Open the bell and confirm **MyDay Alarm 1.0.1**. You only need to restore a backup when moving from a different install or recovering data.
+**First update from 1.0.0 or 1.0.1** — Choose **Profile → Back up** for a safety copy. Open the [signed APK](https://github.com/DhruvSharma-123/MyDay/releases/latest/download/MyDay.apk) on your phone and tap **Update**. Keep your current app installed to preserve your tasks. Starting with version 1.0.2, **Profile → Updates** displays the installed version.
+
+**Future updates** — Tap **Update now**. MyDay checks the latest stable GitHub release and downloads it only if it is newer. If prompted, tap **Continue** to review Android's permission to install from MyDay Alarm. Return to MyDay and confirm **Update** in Android. If you left the app during the download, tap **Install update** when you return. Open MyDay again to see the new version. If your phone restricts direct installs, **Download APK manually** opens the public download in your browser. Keep the previous app installed.
+
+The update check runs only on request. It contacts GitHub over HTTPS for public release details and the APK. GitHub receives normal connection information such as your IP address. MyDay sends no tasks, notes, attachments, profile details or device IDs. The update must match the release size and SHA-256 digest, package name, installed signing certificate and expected version. Both the release version and Android version code must increase. Android asks you to confirm the installation.
 
 For a quick check, choose **Repeating bell**, tap **Test in 30 seconds** and lock your phone. This uses the regular scheduler and has its own **Cancel test** button. The separate **Test alarm** button previews the sound immediately. The scheduled test requires the 30-second alarm switch and both permissions. The **Advance reminders and summaries** switch can stay off for deadline alarms.
 
@@ -12,7 +16,7 @@ The bell shows **Next alarm**, alarm volume, and the latest delivery result. Pla
 
 MyDay Alarm is a separate Android install. The Chrome shortcut keeps its own copy of your tasks. Back up your browser data before switching. Restore replaces the current data in the destination. Keep the original backup until you have checked your tasks and attachments. If the browser and Android app both ring, turn off alarms and notifications in the copy you no longer use.
 
-The APK bundles the planner and local OCR files. It has no Internet permission or sign-in. Attachments and tasks stay on-device. External links like ChatGPT open through Android in a separate app. Removing the APK or clearing app storage deletes its data. Keep a private backup.
+The APK bundles the planner and local OCR files. The native updater uses the Internet permission. The planner's WebView blocks network loads. Tasks, attachments and scheduled alarms stay on-device and work offline without sign-in. External links like ChatGPT open through Android in a separate app. Removing the app or clearing app storage deletes its data. Keep a private backup.
 
 ### If you cannot hear the alarm
 
@@ -62,4 +66,4 @@ tools="$ANDROID_HOME/build-tools/35.0.0"
 sha256sum MyDay.apk
 ```
 
-Publish the signed file as **MyDay.apk** on the latest GitHub release. Install it over the existing Android app to keep local data. Back up first.
+Publish the signed file as **MyDay.apk** on the latest stable GitHub release in `DhruvSharma-123/MyDay`. Name the tag `android-vX.Y.Z` using the exact three-part numeric Android versionName. Check that the public [latest release endpoint](https://api.github.com/repos/DhruvSharma-123/MyDay/releases/latest) returns that tag and an uploaded asset with its SHA-256 digest. Never ship the disposable emulator key. The emulator test accepts a same-key upgrade and verifies rejection of a wrong signer, a different package, a stale version and mismatched metadata.

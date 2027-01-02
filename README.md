@@ -16,6 +16,12 @@ MyDay is a personal planner for tasks, deadlines, recurring schedules and focus 
 
 ## Install and enable notifications
 
+### Update an existing Android app
+
+Open **Profile → Updates → Update now**. MyDay checks GitHub when you tap, downloads a newer release if available and verifies it. If prompted, tap **Continue**, review Android's install permission and return to MyDay. Confirm **Update** in the system installer. Your tasks stay in place.
+
+If you have version 1.0.0 or 1.0.1, [download the latest APK](https://github.com/DhruvSharma-123/MyDay/releases/latest/download/MyDay.apk) once to get this button. Install over your existing app. [How Android updates work](docs/android.md#on-your-phone)
+
 ### Android alarms with the screen off
 
 1. In the old MyDay browser app, choose **Profile → Back up**. Keep this JSON file private. The two apps have separate storage.

@@ -67,6 +67,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -117,6 +118,47 @@ public class AlarmCheck extends Instrumentation {
     }
     return null;
   }
+  // Exercise Android's actual install confirmation with the same-key fixture.
+  // Only the disposable test app has this code. Never confirm the update.
+  private void checkInstaller(Activity activity,String installed) throws Exception {
+    Context app=getTargetContext();
+    Class<?> updaterClass=app.getClassLoader().loadClass("app.myday.reminders.AppUpdater");
+    Field field=updaterClass.getDeclaredField("updater");
+    field.setAccessible(true);
+    Object controller=field.get(null);
+    Field file=controller.getClass().getDeclaredField("apk");
+    Field latest=controller.getClass().getDeclaredField("latest");
+    Method show=controller.getClass().getDeclaredMethod("show",String.class,String.class,int.class);
+    file.setAccessible(true);
+    latest.setAccessible(true);
+    show.setAccessible(true);
+    File candidate=fixture("newer");
+    runOnMainSync(()->{
+      try {
+        file.set(controller,candidate);
+        latest.set(controller,"123.0.0");
+        show.invoke(controller,"ready","",100);
+      }catch(Exception e){throw new IllegalStateException(e);}
+    });
+    eval(activity,"window.dispatchEvent(new Event('myday-update'))");
+    expect(activity,"!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Install update')","Ready to install");
+    eval(activity,"Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Install update').click()");
+    android.app.UiAutomation ui=getUiAutomation();
+    boolean prompt=false;
+    for(int i=0;i<60;i++) {
+      Thread.sleep(300);
+      android.view.accessibility.AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+      if(root!=null && String.valueOf(root.getPackageName()).contains("packageinstaller")){
+        prompt=true;
+        break;
+      }
+    }
+    if(!prompt)throw new AssertionError("Missing install confirmation: "+eval(activity,"MyDayAndroid.updateStatus()"));
+    ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+    expect(activity,"JSON.parse(MyDayAndroid.updateStatus()).state==='error'","Cancel system install");
+    if(!installed.equals(app.getPackageManager().getPackageInfo(app.getPackageName(),0).versionName))
+      throw new AssertionError("Unexpected replacement");
+  }
   private String eval(Activity a, String js) throws Exception {
     ArrayBlockingQueue<String> out = new ArrayBlockingQueue<>(1);
     runOnMainSync(() -> {
@@ -157,6 +199,8 @@ public class AlarmCheck extends Instrumentation {
         " && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Update now' && !b.disabled)",
         "Profile update button and version");
       result.putString("updates","MyDay Alarm "+version+" update control visible");
+      checkInstaller(activity,version);
+      result.putString("installer","Android displayed user confirmation, cancellation kept MyDay installed");
       eval(activity,"document.querySelector('nav button[aria-label=Home]').click()");
       expect(activity,"!document.querySelector('.profile-page')","Back to dashboard");
       String status = eval(activity, "JSON.parse(MyDayAndroid.status())");
@@ -236,6 +280,7 @@ adb install "$tmp/app.apk"
 adb install "$tmp/check.apk"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$app" SCHEDULE_EXACT_ALARM allow
+adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
 adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/report"
 if ! grep -Fq 'verified=editor-and-schedule' "$tmp/report"; then
   adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'

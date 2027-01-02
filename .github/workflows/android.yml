@@ -59,7 +59,11 @@ jobs:
           retention-days: 7
 
   emulator:
-    name: Verify scheduled alert on Android 15
+    name: Android 15 · ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [installer, foreground, screen-off]
     needs: build
     if: github.event_name == 'push' || inputs.emulator
     runs-on: ubuntu-latest
@@ -81,4 +85,4 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-      - run: bash android/smoke.sh
+      - run: bash android/smoke.sh "${{ matrix.check }}"

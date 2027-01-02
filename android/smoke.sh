@@ -74,9 +74,10 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 public class AlarmCheck extends Instrumentation {
-  private boolean installerOnly;
+  private boolean installerOnly, foregroundOnly;
   @Override public void onCreate(Bundle args) {
     super.onCreate(args);
+    foregroundOnly=args!=null && "foreground".equals(args.getString("mode"));
     installerOnly=args!=null && "installer".equals(args.getString("mode"));
     start();
   }
@@ -218,20 +219,25 @@ public class AlarmCheck extends Instrumentation {
       eval(activity,"(()=>{const el=document.querySelector('dialog[open] option[value=bell]').parentElement;" +
         "el.value='bell';el.dispatchEvent(new Event('change',{bubbles:true}))})()");
       expect(activity,"document.querySelector('dialog[open] select').value==='bell'","Repeating bell");
-      android.util.Log.i("MyDay","Starting foreground alarm test");
-      eval(activity,"Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent.includes('Test in 30 seconds')).click()");
-      expect(activity,"JSON.parse(MyDayAndroid.status()).testAt>Date.now()","Schedule device check");
-      boolean foreground=false;
-      for(int i=0;i<76;i++) {
-        Thread.sleep(500);
-        if("true".equals(eval(activity,"JSON.parse(MyDayAndroid.status()).last==='Alarm playback started'"))) {
-          foreground=true; break;
+      if(foregroundOnly){
+        android.util.Log.i("MyDay","Starting foreground alarm test");
+        eval(activity,"Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent.includes('Test in 30 seconds')).click()");
+        expect(activity,"JSON.parse(MyDayAndroid.status()).testAt>Date.now()","Schedule device check");
+        boolean foreground=false;
+        for(int i=0;i<76;i++) {
+          Thread.sleep(500);
+          if("true".equals(eval(activity,"JSON.parse(MyDayAndroid.status()).last==='Alarm playback started'"))) {
+            foreground=true; break;
+          }
         }
+        if(!foreground)throw new AssertionError("No foreground playback: "+eval(activity,"MyDayAndroid.status()"));
+        result.putString("foreground","Alarm playback started");
+        eval(activity,"MyDayAndroid.stop()");
+        Thread.sleep(900);
+        runOnMainSync(activity::finish);
+        finish(Activity.RESULT_OK,result);
+        return;
       }
-      if(!foreground)throw new AssertionError("No foreground playback: "+eval(activity,"MyDayAndroid.status()"));
-      result.putString("foreground","Alarm playback started");
-      eval(activity,"MyDayAndroid.stop()");
-      Thread.sleep(900);
       eval(activity,"document.querySelector('dialog[open] button[aria-label=Close]').click()");
       expect(activity,"!document.querySelector('dialog[open]')","Close alarm settings");
       // Exercise the shipped editor, React state and scheduling hook without
@@ -288,32 +294,38 @@ adb install --no-incremental "$tmp/app.apk"
 adb install --no-incremental "$tmp/check.apk"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$app" SCHEDULE_EXACT_ALARM allow
-adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
-adb logcat -c
-adb logcat -v brief ActivityTaskManager:I AndroidRuntime:E PackageInstaller:I MyDay:I '*:S' > "$tmp/system.log" &
-logpid=$!
-adb shell am instrument -w -r -e mode installer app.myday.check/.AlarmCheck > "$tmp/report" &
-testpid=$!
-seen=no
-for _ in {1..70}; do
-  if ! kill -0 "$testpid" 2>/dev/null; then break; fi
-  if adb shell dumpsys activity activities | grep -iE '(topResumedActivity|mResumedActivity|ResumedActivity).*packageinstaller'; then
+if [[ "${1:-}" == installer ]]; then
+  adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
+  adb logcat -c
+  adb logcat -v brief ActivityTaskManager:I AndroidRuntime:E PackageInstaller:I MyDay:I '*:S' > "$tmp/system.log" &
+  logpid=$!
+  adb shell am instrument -w -r -e mode installer app.myday.check/.AlarmCheck > "$tmp/report" &
+  testpid=$!
+  seen=no
+  for _ in {1..70}; do
+    if ! kill -0 "$testpid" 2>/dev/null; then break; fi
+    if adb shell dumpsys activity activities | grep -iE '(topResumedActivity|mResumedActivity|ResumedActivity).*packageinstaller'; then
+      sleep 1
+      adb shell input keyevent KEYCODE_BACK
+      seen=yes
+      break
+    fi
     sleep 1
-    adb shell input keyevent KEYCODE_BACK
-    seen=yes
-    break
+  done
+  wait "$testpid" || true
+  kill "$logpid" 2>/dev/null || true
+  cat "$tmp/report"
+  if [[ "$seen" != yes ]] || ! grep -Fq 'installer=Android displayed' "$tmp/report"; then
+    tail -n 50 "$tmp/system.log"
+    exit 1
   fi
-  sleep 1
-done
-wait "$testpid" || true
-kill "$logpid" 2>/dev/null || true
-cat "$tmp/report"
-if [[ "$seen" != yes ]] || ! grep -Fq 'installer=Android displayed' "$tmp/report"; then
-  tail -n 50 "$tmp/system.log"
-  exit 1
+  exit 0
 fi
-# Start an independent activity after the installer has returned. This also
-# checks that cancellation leaves a usable app and a working scheduler.
+if [[ "${1:-}" == foreground ]]; then
+  adb shell am instrument -w -r -e mode foreground app.myday.check/.AlarmCheck | tee "$tmp/foreground-report"
+  grep -Fq 'foreground=Alarm playback started' "$tmp/foreground-report"
+  exit 0
+fi
 adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/alarm-report"
 if ! grep -Fq 'verified=editor-and-schedule' "$tmp/alarm-report"; then
   adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'

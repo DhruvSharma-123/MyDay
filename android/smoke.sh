@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 echo no | avdmanager create avd -n myday-ci -k 'system-images;android-35;google_apis;x86_64'
 emulator -avd myday-ci -port 5554 -no-window -no-boot-anim -noaudio -no-snapshot \
-  -feature -Vulkan -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
+  -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
 device=$!
 keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 2 \
   -keystore "$tmp/test.p12" -storepass emulator-test -dname 'CN=MyDay CI test only'
@@ -74,7 +74,12 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 public class AlarmCheck extends Instrumentation {
-  @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+  private boolean installerOnly;
+  @Override public void onCreate(Bundle args) {
+    super.onCreate(args);
+    installerOnly=args!=null && "installer".equals(args.getString("mode"));
+    start();
+  }
   private File fixture(String name) throws Exception {
     File apk=File.createTempFile("update-", ".apk",getTargetContext().getCacheDir());
     try(InputStream input=getContext().getAssets().open(name+".bin")) {
@@ -197,8 +202,13 @@ public class AlarmCheck extends Instrumentation {
         " && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Update now' && !b.disabled)",
         "Profile update button and version");
       result.putString("updates","MyDay Alarm "+version+" update control visible");
-      checkInstaller(activity,version);
-      result.putString("installer","Android displayed user confirmation, cancellation kept MyDay installed");
+      if(installerOnly){
+        checkInstaller(activity,version);
+        result.putString("installer","Android displayed user confirmation, cancellation kept MyDay installed");
+        runOnMainSync(activity::finish);
+        finish(Activity.RESULT_OK,result);
+        return;
+      }
       eval(activity,"document.querySelector('nav button[aria-label=Home]').click()");
       expect(activity,"!document.querySelector('.profile-page')","Back to dashboard");
       String status = eval(activity, "JSON.parse(MyDayAndroid.status())");
@@ -208,7 +218,7 @@ public class AlarmCheck extends Instrumentation {
       eval(activity,"(()=>{const el=document.querySelector('dialog[open] option[value=bell]').parentElement;" +
         "el.value='bell';el.dispatchEvent(new Event('change',{bubbles:true}))})()");
       expect(activity,"document.querySelector('dialog[open] select').value==='bell'","Repeating bell");
-      // Also test the visible-activity path, including the device check button.
+      android.util.Log.i("MyDay","Starting foreground alarm test");
       eval(activity,"Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent.includes('Test in 30 seconds')).click()");
       expect(activity,"JSON.parse(MyDayAndroid.status()).testAt>Date.now()","Schedule device check");
       boolean foreground=false;
@@ -282,7 +292,7 @@ adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
 adb logcat -c
 adb logcat -v brief ActivityTaskManager:I AndroidRuntime:E PackageInstaller:I MyDay:I '*:S' > "$tmp/system.log" &
 logpid=$!
-adb shell am instrument -w -r app.myday.check/.AlarmCheck > "$tmp/report" &
+adb shell am instrument -w -r -e mode installer app.myday.check/.AlarmCheck > "$tmp/report" &
 testpid=$!
 seen=no
 for _ in {1..70}; do
@@ -302,7 +312,10 @@ if [[ "$seen" != yes ]] || ! grep -Fq 'installer=Android displayed' "$tmp/report
   tail -n 50 "$tmp/system.log"
   exit 1
 fi
-if ! grep -Fq 'verified=editor-and-schedule' "$tmp/report"; then
+# Start an independent activity after the installer has returned. This also
+# checks that cancellation leaves a usable app and a working scheduler.
+adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/alarm-report"
+if ! grep -Fq 'verified=editor-and-schedule' "$tmp/alarm-report"; then
   adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'
   exit 1
 fi

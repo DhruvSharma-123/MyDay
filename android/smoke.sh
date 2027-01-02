@@ -13,6 +13,7 @@ export ANDROID_AVD_HOME="$tmp/avds"
 export ANDROID_SERIAL=emulator-5554
 mkdir -p "$ANDROID_AVD_HOME" "$tmp/classes"
 cleanup() {
+  if [[ "$?" -ne 0 ]]; then tail -n 20 "$tmp/emulator.log" || true; fi
   adb emu kill >/dev/null 2>&1 || true
   if [[ -n "${device:-}" ]]; then wait "$device" || true; fi
   rm -rf -- "$tmp"
@@ -20,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 echo no | avdmanager create avd -n myday-ci -k 'system-images;android-35;google_apis;x86_64'
 emulator -avd myday-ci -port 5554 -no-window -no-boot-anim -noaudio -no-snapshot \
-  -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
+  -feature -Vulkan -gpu swiftshader_indirect -accel on -memory 3072 > "$tmp/emulator.log" 2>&1 &
 device=$!
 keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 2 \
   -keystore "$tmp/test.p12" -storepass emulator-test -dname 'CN=MyDay CI test only'
@@ -143,19 +144,16 @@ public class AlarmCheck extends Instrumentation {
     eval(activity,"window.dispatchEvent(new Event('myday-update'))");
     expect(activity,"!!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Install update')","Ready to install");
     eval(activity,"Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Install update').click()");
-    android.app.UiAutomation ui=getUiAutomation();
-    boolean prompt=false;
-    for(int i=0;i<60;i++) {
-      Thread.sleep(300);
-      android.view.accessibility.AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-      if(root!=null && String.valueOf(root.getPackageName()).contains("packageinstaller")){
-        prompt=true;
-        break;
+    // The shell checks the foreground system activity before pressing Back.
+    // No accessibility automation runs inside the app under test.
+    boolean cancelled=false;
+    for(int i=0;i<100;i++){
+      Thread.sleep(400);
+      if("true".equals(eval(activity,"JSON.parse(MyDayAndroid.updateStatus()).state==='error'"))) {
+        cancelled=true; break;
       }
     }
-    if(!prompt)throw new AssertionError("Missing install confirmation: "+eval(activity,"MyDayAndroid.updateStatus()"));
-    ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
-    expect(activity,"JSON.parse(MyDayAndroid.updateStatus()).state==='error'","Cancel system install");
+    if(!cancelled)throw new AssertionError("Missing cancellation: "+eval(activity,"MyDayAndroid.updateStatus()"));
     if(!installed.equals(app.getPackageManager().getPackageInfo(app.getPackageName(),0).versionName))
       throw new AssertionError("Unexpected replacement");
   }
@@ -276,12 +274,34 @@ if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
 fi
 app=app.myday.reminders
 adb shell wm dismiss-keyguard
-adb install "$tmp/app.apk"
-adb install "$tmp/check.apk"
+adb install --no-incremental "$tmp/app.apk"
+adb install --no-incremental "$tmp/check.apk"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell appops set "$app" SCHEDULE_EXACT_ALARM allow
 adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
-adb shell am instrument -w -r app.myday.check/.AlarmCheck | tee "$tmp/report"
+adb logcat -c
+adb logcat -v brief ActivityTaskManager:I AndroidRuntime:E PackageInstaller:I MyDay:I '*:S' > "$tmp/system.log" &
+logpid=$!
+adb shell am instrument -w -r app.myday.check/.AlarmCheck > "$tmp/report" &
+testpid=$!
+seen=no
+for _ in {1..70}; do
+  if ! kill -0 "$testpid" 2>/dev/null; then break; fi
+  if adb shell dumpsys activity activities | grep -iE '(topResumedActivity|mResumedActivity|ResumedActivity).*packageinstaller'; then
+    sleep 1
+    adb shell input keyevent KEYCODE_BACK
+    seen=yes
+    break
+  fi
+  sleep 1
+done
+wait "$testpid" || true
+kill "$logpid" 2>/dev/null || true
+cat "$tmp/report"
+if [[ "$seen" != yes ]] || ! grep -Fq 'installer=Android displayed' "$tmp/report"; then
+  tail -n 50 "$tmp/system.log"
+  exit 1
+fi
 if ! grep -Fq 'verified=editor-and-schedule' "$tmp/report"; then
   adb logcat -d -t 120 AndroidRuntime:E chromium:E '*:S'
   exit 1
